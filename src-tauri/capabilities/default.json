@@ -1,0 +1,1 @@
+{"$schema":"../gen/schemas/capabilities.json","description":"Capabilities for the LocalBotz desktop app.","identifier":"default","permissions":["core:default","opener:default","deep-link:default","shell:default","notification:default"],"windows":["main"]}

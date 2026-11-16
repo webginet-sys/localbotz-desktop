@@ -1,0 +1,383 @@
+@import "tailwindcss";
+
+/*
+ * THEMES (Settings > Appearance > Theme).
+ *
+ * Scheme: the Light / Dark / System select is the master switch
+ * (html.dark). Each named theme only supplies a palette as CSS
+ * variables, in a light set and a `.dark` set, so every theme works
+ * in both modes:
+ *   Default   teal brand — light #f7fafa, dark slate. Brand accent.
+ *   Paper     warm cream paper, amber accent tint.
+ *   Slate     cool blue-grey.
+ *   Grove     soft green.
+ *   Dusk      muted violet-grey.
+ *   Solarized canonical Solarized light (#fdf6e3 / #eee8d5) and dark
+ *             (#002b36 / #073642); its text/muted greys are darkened
+ *             from the canonical ones so body text stays WCAG AA.
+ *   Midnight  near-black navy dark; pale blue-grey light.
+ * Body text, muted text and accent-on-soft are all >= 4.5:1 in every
+ * theme/mode (checked from computed styles by tests/test_themes.py).
+ * A "Custom" theme imported from a VS Code theme (Appearance.tsx)
+ * sets the same variables inline on <html>, so it needs no selector
+ * here. html.high-contrast overrides the variables last and wins.
+ */
+:root {
+  --accent: #0f766e;
+  --font-size: 14px;
+  --radius: 8px;
+  --density: 1;
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-code: ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* Default (light) palette. */
+  --bg: #f7fafa;
+  --surface: #ffffff;
+  --text: #1f2937;
+  --muted: #6b7280;
+  --border: #e5e7eb;
+  --accent-soft: #e6f4f1;
+  --accent-text: #0f766e;
+  --input-bg: #ffffff;
+}
+
+/* Default (dark) palette. */
+html.dark {
+  --bg: #0f172a;
+  --surface: #1e293b;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --border: #334155;
+  --accent-soft: #134e4a;
+  --accent-text: #5eead4;
+  --input-bg: #0f172a;
+}
+
+html[data-appearance-theme="Paper"] {
+  --bg: #faf6ee;
+  --surface: #fffdf7;
+  --text: #292524;
+  --muted: #6d675f;
+  --border: #e7dfcf;
+  --accent-soft: #f0e8d3;
+  --accent-text: #7c5a10;
+  --input-bg: #fffdf7;
+}
+html.dark[data-appearance-theme="Paper"] {
+  --bg: #1c1917;
+  --surface: #292524;
+  --text: #e7e5e4;
+  --muted: #a8a29e;
+  --border: #44403c;
+  --accent-soft: #44403c;
+  --accent-text: #fbbf24;
+  --input-bg: #1c1917;
+}
+
+html[data-appearance-theme="Slate"] {
+  --bg: #f1f5f9;
+  --surface: #ffffff;
+  --text: #1e293b;
+  --muted: #5b6b80;
+  --border: #e2e8f0;
+  --accent-soft: #e2e8f0;
+  --accent-text: #0d6e62;
+  --input-bg: #ffffff;
+}
+html.dark[data-appearance-theme="Slate"] {
+  --bg: #0b1220;
+  --surface: #1a2233;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --border: #2b3648;
+  --accent-soft: #134e4a;
+  --accent-text: #5eead4;
+  --input-bg: #0b1220;
+}
+
+html[data-appearance-theme="Grove"] {
+  --bg: #f0f7f1;
+  --surface: #ffffff;
+  --text: #1f2d20;
+  --muted: #5f7263;
+  --border: #d9e6da;
+  --accent-soft: #dcf0de;
+  --accent-text: #166534;
+  --input-bg: #ffffff;
+}
+html.dark[data-appearance-theme="Grove"] {
+  --bg: #101a12;
+  --surface: #1a2b1d;
+  --text: #dcebe0;
+  --muted: #9db8a4;
+  --border: #2c4232;
+  --accent-soft: #1d3a24;
+  --accent-text: #86efac;
+  --input-bg: #101a12;
+}
+
+html[data-appearance-theme="Dusk"] {
+  --bg: #f6f3f8;
+  --surface: #ffffff;
+  --text: #2d2a38;
+  --muted: #6e6a80;
+  --border: #e4dfee;
+  --accent-soft: #e9e4f2;
+  --accent-text: #6b21a8;
+  --input-bg: #ffffff;
+}
+html.dark[data-appearance-theme="Dusk"] {
+  --bg: #1d1a28;
+  --surface: #2a2536;
+  --text: #e9e5f2;
+  --muted: #a49eb8;
+  --border: #3d3650;
+  --accent-soft: #332a4d;
+  --accent-text: #c4b5fd;
+  --input-bg: #1d1a28;
+}
+
+html[data-appearance-theme="Solarized"] {
+  --bg: #fdf6e3;
+  --surface: #eee8d5;
+  --text: #43565f;
+  --muted: #52646d;
+  --border: #ddd6bd;
+  --accent-soft: #eee8d5;
+  --accent-text: #0d6e8c;
+  --input-bg: #fdf6e3;
+}
+html.dark[data-appearance-theme="Solarized"] {
+  --bg: #002b36;
+  --surface: #073642;
+  --text: #93a1a1;
+  --muted: #93a5a6;
+  --border: #18414d;
+  --accent-soft: #0a3d47;
+  --accent-text: #5fd3c3;
+  --input-bg: #002b36;
+}
+
+html[data-appearance-theme="Midnight"] {
+  --bg: #eef2f8;
+  --surface: #ffffff;
+  --text: #16233a;
+  --muted: #5b6b84;
+  --border: #dbe4f0;
+  --accent-soft: #dde9f8;
+  --accent-text: #1e40af;
+  --input-bg: #ffffff;
+}
+html.dark[data-appearance-theme="Midnight"] {
+  --bg: #05070d;
+  --surface: #0d1526;
+  --text: #dbe4f5;
+  --muted: #8fa1bd;
+  --border: #1c2a44;
+  --accent-soft: #12233d;
+  --accent-text: #7dd3fc;
+  --input-bg: #05070d;
+}
+
+/* High contrast always wins over any named theme. */
+html.high-contrast {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --text: #000000;
+  --muted: #262626;
+  --border: #000000;
+  --accent-soft: #ffffff;
+  --accent-text: #000000;
+  --input-bg: #ffffff;
+}
+
+html {
+  font-size: var(--font-size);
+}
+
+body {
+  font-family: var(--font-ui);
+  background: var(--bg);
+  color: var(--text);
+}
+
+/*
+ * App shell (App.tsx / Rail.tsx / TitleTabs.tsx) paints its own
+ * backgrounds with Tailwind utilities. Map those utilities to the
+ * theme variables so a named theme recolours the whole window, not
+ * just the body behind it. These are unlayered author rules, so they
+ * beat Tailwind's layered utilities; the dark: utilities are mapped
+ * the same way in both modes because the Light/Dark select (html.dark)
+ * is the master switch, not the OS preference. Only the utilities the
+ * shell uses are overridden — dark:bg-slate-950 is the app background,
+ * dark:bg-slate-900 is the rail / tab-bar surface.
+ */
+.bg-\[\#f7fafa\] {
+  background-color: var(--bg);
+}
+.dark\:bg-slate-950 {
+  background-color: var(--bg);
+}
+.dark\:bg-slate-900 {
+  background-color: var(--surface);
+}
+#root > div {
+  color: var(--text);
+}
+#root aside {
+  background-color: var(--surface);
+}
+
+/* Brand helpers */
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  border-radius: var(--radius);
+  padding: calc(0.5rem * var(--density)) calc(1rem * var(--density));
+  font-weight: 600;
+}
+.btn-primary:hover {
+  filter: brightness(1.08);
+}
+.btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-ghost {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: calc(0.5rem * var(--density)) calc(1rem * var(--density));
+  font-weight: 500;
+  background: var(--surface);
+  color: var(--text);
+}
+.btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: calc(1rem * var(--density));
+}
+.input {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: calc(0.5rem * var(--density)) calc(0.75rem * var(--density));
+  width: 100%;
+  background: var(--input-bg);
+  color: inherit;
+}
+.label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 0.25rem;
+  display: block;
+}
+.page-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+}
+.page-sub {
+  color: var(--muted);
+  margin-top: 0.25rem;
+}
+.section-title {
+  font-size: 0.95rem;
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+.toggle {
+  width: 2.5rem;
+  height: 1.4rem;
+  border-radius: 999px;
+  background: #d1d5db;
+  position: relative;
+  flex-shrink: 0;
+  cursor: pointer;
+  border: none;
+}
+.toggle::after {
+  content: "";
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 999px;
+  background: #fff;
+  transition: left 0.15s;
+}
+.toggle[aria-checked="true"] {
+  background: var(--accent);
+}
+.toggle[aria-checked="true"]::after {
+  left: 1.25rem;
+}
+.rail-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  padding: calc(0.5rem * var(--density)) calc(0.6rem * var(--density));
+  border-radius: var(--radius);
+  color: var(--muted);
+  font-weight: 500;
+  text-align: left;
+}
+.rail-btn:hover {
+  background: var(--accent-soft);
+}
+.rail-btn.active {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.4rem 0.7rem;
+  border-radius: var(--radius) var(--radius) 0 0;
+  border: 1px solid transparent;
+  border-bottom: none;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.tab.active {
+  background: var(--surface);
+  border-color: var(--border);
+  color: var(--text);
+}
+.tab .close {
+  opacity: 0.5;
+  border-radius: 999px;
+  padding: 0 0.25rem;
+}
+.tab .close:hover {
+  opacity: 1;
+  background: #fee2e2;
+}
+.pill {
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+.pill.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
+.pill.bad {
+  background: #fee2e2;
+  color: #991b1b;
+}
+html.reduce-motion * {
+  transition: none !important;
+  animation: none !important;
+}

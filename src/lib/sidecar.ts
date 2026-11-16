@@ -1,0 +1,762 @@
+/**
+ * Client for the LocalBotz sidecar (localhost only).
+ *
+ * In the Tauri app the Rust shell spawns the sidecar and hands the
+ * frontend its URL + per-launch token via the `get_sidecar_info`
+ * command. In a plain browser (vite dev / preview) the sidecar is
+ * started by hand and its URL/token come from env:
+ *   VITE_SIDECAR_URL   (default http://127.0.0.1:18721)
+ *   VITE_SIDECAR_TOKEN (printed by the sidecar on start)
+ */
+import type { DashboardStats, DeviceInfo, SettingsMap, UsageSummary } from "./types";
+
+export interface SidecarInfo {
+  url: string;
+  token: string;
+  available: boolean;
+}
+
+let cached: SidecarInfo | null = null;
+
+declare global {
+  interface Window {
+    __TAURI__?: { core?: { invoke?: (cmd: string) => Promise<unknown> } };
+  }
+}
+
+async function tauriInvoke<T>(cmd: string): Promise<T | null> {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) return null;
+  try {
+    return (await invoke(cmd)) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function getSidecarInfo(): Promise<SidecarInfo> {
+  if (cached) return cached;
+  const fromTauri = await tauriInvoke<SidecarInfo>("get_sidecar_info");
+  if (fromTauri) {
+    cached = fromTauri;
+    return cached;
+  }
+  cached = {
+    url:
+      (import.meta.env.VITE_SIDECAR_URL as string | undefined) ||
+      "http://127.0.0.1:18721",
+    token: (import.meta.env.VITE_SIDECAR_TOKEN as string | undefined) || "",
+    available: true,
+  };
+  return cached;
+}
+
+export async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<T> {
+  const info = await getSidecarInfo();
+  const res = await fetch(info.url + path, {
+    method,
+    headers: {
+      "Content-Type": "application/json",
+      ...(info.token ? { Authorization: `Bearer ${info.token}` } : {}),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  let data: unknown = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    data = { error: text || `Sidecar answered HTTP ${res.status}` };
+  }
+  if (!res.ok) {
+    const msg =
+      (data as { error?: string }).error || `Sidecar answered HTTP ${res.status}`;
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+export interface OllamaModel {
+  name: string;
+  size: number;
+  modified_at: string;
+  details: Record<string, unknown>;
+}
+
+export interface OllamaStatus {
+  running: boolean;
+  url: string;
+  version: string | null;
+  models: OllamaModel[];
+  models_count: number;
+  resolved_default: string | null;
+  error?: string;
+}
+
+export interface HardwareInfo {
+  ram_total_gb: number;
+  ram_free_gb: number;
+  cpu_count: number;
+  gpu: { name: string; vram_mib: number; vram_gb: number } | null;
+  suggested_model: string;
+  suggested_reason: string;
+}
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  folder: string;
+  model: string;
+  permission_mode: "ask" | "edit" | "full";
+  created_at: number;
+  updated_at: number;
+  message_count: number;
+  messages?: ChatMessage[];
+}
+
+export interface ChatMessage {
+  id: number;
+  role: "user" | "assistant" | "system" | "tool";
+  content: string;
+  model: string;
+  tokens: number;
+  stopped: number;
+  created_at: number;
+}
+
+export interface ChatStreamEvent {
+  type: "token" | "done" | "error";
+  text?: string;
+  error?: string;
+  session_id?: string;
+  message_id?: number;
+  model?: string;
+  tokens?: number;
+  stopped?: boolean;
+  title?: string;
+}
+
+// -- AirLLM (local models for weak PCs) ------------------------------
+export interface AirLLMStatus {
+  installed: boolean;
+  airllm_version: string | null;
+  torch_version: string | null;
+  cuda: boolean;
+  models_dir: string;
+  disk_free_bytes: number;
+  disk_free_gb: number;
+  loaded: string | null;
+  busy: boolean;
+  busy_what: string | null;
+}
+
+export interface AirLLMModel {
+  repo_id: string;
+  name: string;
+  size: number;
+  split: boolean;
+  path: string;
+}
+
+export interface AirLLMRecommendation {
+  repo_id: string;
+  label: string;
+  params_b: number;
+  note: string;
+  size_gb: number;
+  disk_needed_gb: number;
+  disk_free_gb: number;
+  fits_disk: boolean;
+  speed_class: "usable" | "slow" | "very_slow";
+  speed_note: string;
+  on_disk: boolean;
+}
+
+export interface AirLLMRecommendations {
+  ram_gb: number;
+  gpu_vram_gb: number;
+  has_cuda: boolean;
+  disk_free_gb: number;
+  candidates: AirLLMRecommendation[];
+  recommended: AirLLMRecommendation | null;
+  recommendation_note: string;
+}
+
+export interface AirLLMProgressEvent {
+  type: "progress" | "done" | "error";
+  stage?: string;
+  detail?: string;
+  downloaded?: number;
+  total?: number;
+  error?: string;
+  ok?: boolean;
+  repo_id?: string;
+  loaded?: string;
+}
+
+async function requestStream<T>(
+  path: string,
+  body: unknown,
+  onEvent: (event: T) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const info = await getSidecarInfo();
+  const res = await fetch(info.url + path, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(info.token ? { Authorization: `Bearer ${info.token}` } : {}),
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let msg = `Sidecar answered HTTP ${res.status}`;
+    try {
+      const data = JSON.parse(text) as { error?: string };
+      if (data.error) msg = data.error;
+    } catch {
+      /* keep the default */
+    }
+    throw new Error(msg);
+  }
+  if (!res.body) return;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let idx = buf.indexOf("\n");
+    while (idx >= 0) {
+      const line = buf.slice(0, idx).trim();
+      buf = buf.slice(idx + 1);
+      if (line) {
+        try {
+          onEvent(JSON.parse(line) as T);
+        } catch {
+          /* a progress line that is not our event shape — ignore */
+        }
+      }
+      idx = buf.indexOf("\n");
+    }
+  }
+  if (buf.trim()) {
+    try {
+      onEvent(JSON.parse(buf.trim()) as T);
+    } catch {
+      /* trailing partial line — ignore */
+    }
+  }
+}
+
+export const sidecar = {
+  health: () => request<{ ok: boolean; version: string }>("GET", "/health"),
+  device: () => request<DeviceInfo>("GET", "/device"),
+  getSettings: () => request<SettingsMap>("GET", "/settings"),
+  putSettings: (patch: SettingsMap) =>
+    request<SettingsMap>("PUT", "/settings", patch),
+  getUsage: () => request<UsageSummary>("GET", "/usage"),
+  getDashboardStats: (range: "7d" | "30d") =>
+    request<DashboardStats>("GET", `/dashboard/stats?range=${range}`),
+  recordUsage: (model: string, tokens: number) =>
+    request<{ ok: boolean }>("POST", "/usage/record", { model, tokens }),
+  deleteAllData: () => request<{ ok: boolean }>("POST", "/data/delete-all"),
+
+  licenseToken: () =>
+    request<{ token: string | null; keychain: "os" | "file" }>(
+      "GET",
+      "/license/token",
+    ),
+  storeLicenseToken: (token: string) =>
+    request<{ stored: boolean; keychain: "os" | "file"; verified?: boolean | null }>(
+      "POST",
+      "/license/store",
+      { token },
+    ),
+  clearLicenseToken: () =>
+    request<{ ok: boolean }>("POST", "/license/clear"),
+  activate: (body: { code?: string; license_key?: string }) =>
+    request<{
+      license_token: string;
+      license_id: string;
+      plan: string;
+      features: string[];
+      limits: { devices: number | null; bots: number | null; routines: number | null };
+      devices_used: number;
+      max_devices: number;
+      expires_at: string;
+      offline_until: string;
+      keychain?: string;
+    }>("POST", "/license/activate", body),
+  validate: () =>
+    request<{
+      license_token: string;
+      revoked: boolean;
+      limits: { devices: number | null; bots: number | null; routines: number | null };
+      server_time: number;
+    }>("POST", "/license/validate"),
+  licenseStatus: () =>
+    request<{
+      license_id: string;
+      plan: string;
+      features: string[];
+      limits: { devices: number | null; bots: number | null; routines: number | null };
+      devices_used: number;
+      max_devices: number;
+      expires_at: string;
+      expired: boolean;
+      revoked: boolean;
+      valid: boolean;
+      server_time: number;
+    }>("GET", "/license/status"),
+  deactivate: () =>
+    request<{ device_fingerprint_hash: string }>("POST", "/license/deactivate"),
+  devices: () =>
+    request<
+      {
+        id?: string;
+        device?: string;
+        device_hash?: string;
+        os: string;
+        app_version: string;
+        last_seen: string;
+        revoked?: boolean;
+        status?: string;
+      }[]
+    >("GET", "/license/devices"),
+  setSecret: (name: string, value: string) =>
+    request<{ stored: boolean; keychain: "os" | "file" }>("POST", "/secrets/set", {
+      name,
+      value,
+    }),
+  secretPresent: (name: string) =>
+    request<{ present: boolean }>(
+      "GET",
+      `/secrets/present?name=${encodeURIComponent(name)}`,
+    ),
+  deleteSecret: (name: string) =>
+    request<{ ok: boolean }>("POST", "/secrets/delete", { name }),
+  starters: () =>
+    request<{
+      starters: { id: string; title: string; prompt: string }[];
+      source?: string;
+    }>(
+      "GET",
+      "/vps/starters",
+    ),
+  updatesLatest: (notify = false) =>
+    request<{
+      version?: string | null;
+      download_url?: string | null;
+      verified?: boolean;
+      current?: string;
+      update_available?: boolean;
+      note?: string;
+      error?: string;
+      manifest?: { version?: string; download_url?: string };
+    }>("GET", `/vps/updates${notify ? "?notify=1" : ""}`),
+
+  // -- Ollama (local models) ---------------------------------------
+  ollamaStatus: () => request<OllamaStatus>("GET", "/ollama/status"),
+  ollamaModels: () =>
+    request<{
+      running: boolean;
+      url: string;
+      version: string | null;
+      models: OllamaModel[];
+      resolved_default: string | null;
+      error?: string;
+    }>("GET", "/ollama/models"),
+  ollamaHardware: () => request<HardwareInfo>("GET", "/ollama/hardware"),
+  ollamaDelete: (name: string) =>
+    request<{ ok: boolean; deleted: string }>(
+      "DELETE",
+      `/ollama/models/${encodeURIComponent(name)}`,
+    ),
+  ollamaPull: (
+    name: string,
+    onEvent: (event: Record<string, unknown>) => void,
+    signal?: AbortSignal,
+  ) =>
+    requestStream<Record<string, unknown>>(
+      "/ollama/pull",
+      { name },
+      onEvent,
+      signal,
+    ),
+  ollamaChat: (
+    body: { session_id?: string; model: string; message: string; permission_mode?: string },
+    onEvent: (event: ChatStreamEvent) => void,
+    signal?: AbortSignal,
+  ) => requestStream<ChatStreamEvent>("/ollama/chat", body, onEvent, signal),
+
+  // -- AirLLM (local models for weak PCs) ---------------------------
+  airllmStatus: () => request<AirLLMStatus>("GET", "/airllm/status"),
+  airllmModels: () =>
+    request<{ installed: boolean; models: AirLLMModel[]; loaded: string | null }>(
+      "GET",
+      "/airllm/models",
+    ),
+  airllmRecommendations: () =>
+    request<AirLLMRecommendations>("GET", "/airllm/recommendations"),
+  airllmInstall: (
+    onEvent: (event: AirLLMProgressEvent) => void,
+    signal?: AbortSignal,
+  ) =>
+    requestStream<AirLLMProgressEvent>("/airllm/install", {}, onEvent, signal),
+  airllmDownload: (
+    repoId: string,
+    onEvent: (event: AirLLMProgressEvent) => void,
+    signal?: AbortSignal,
+  ) =>
+    requestStream<AirLLMProgressEvent>(
+      "/airllm/download",
+      { repo_id: repoId },
+      onEvent,
+      signal,
+    ),
+  airllmLoad: (
+    name: string,
+    onEvent: (event: AirLLMProgressEvent) => void,
+    signal?: AbortSignal,
+  ) =>
+    requestStream<AirLLMProgressEvent>("/airllm/load", { name }, onEvent, signal),
+  airllmUnload: () => request<{ ok: boolean }>("POST", "/airllm/unload"),
+  airllmStop: () => request<{ ok: boolean }>("POST", "/airllm/stop"),
+  airllmDelete: (name: string) =>
+    request<{ ok: boolean; deleted: string; freed_bytes: number }>(
+      "DELETE",
+      `/airllm/models/${encodeURIComponent(name)}`,
+    ),
+  airllmChat: (
+    body: { session_id?: string; model: string; message: string; permission_mode?: string },
+    onEvent: (event: ChatStreamEvent) => void,
+    signal?: AbortSignal,
+  ) => requestStream<ChatStreamEvent>("/airllm/chat", body, onEvent, signal),
+
+  // -- sessions ------------------------------------------------------
+  listSessions: () =>
+    request<{ sessions: ChatSession[] }>("GET", "/sessions"),
+  createSession: (body: {
+    title?: string;
+    folder?: string;
+    model?: string;
+    permission_mode?: string;
+  }) => request<ChatSession>("POST", "/sessions", body),
+  getSession: (id: string) => request<ChatSession>("GET", `/sessions/${id}`),
+  updateSession: (id: string, patch: Partial<ChatSession>) =>
+    request<ChatSession>("PATCH", `/sessions/${id}`, patch),
+  deleteSession: (id: string) =>
+    request<{ ok: boolean }>("DELETE", `/sessions/${id}`),
+  continueSession: (id: string) =>
+    request<{ session: ChatSession; summary: string }>(
+      "POST",
+      `/sessions/${id}/continue`,
+    ),
+
+  // -- local folders --------------------------------------------------
+  listDirs: (path?: string) =>
+    request<{ path: string; parent: string; home: string; dirs: string[] }>(
+      "GET",
+      `/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`,
+    ),
+
+  // -- agent runs (tools + artifacts) --------------------------------
+  startRun: (body: {
+    session_id?: string;
+    message: string;
+    model?: string;
+    permission_mode?: string;
+    max_steps?: number;
+  }) => request<RunState>("POST", "/runs", body),
+  getRun: (id: string) => request<RunState>("GET", `/runs/${id}`),
+  approveRun: (id: string, decision: "once" | "always" | "deny") =>
+    request<RunState>("POST", `/runs/${id}/approve`, { decision }),
+  stopRun: (id: string) => request<RunState>("POST", `/runs/${id}/stop`),
+  continueRun: (id: string) =>
+    request<RunState>("POST", `/runs/${id}/continue`),
+
+  // -- artifacts ------------------------------------------------------
+  listArtifacts: (q?: string, sessionId?: string) =>
+    request<{ artifacts: Artifact[] }>(
+      "GET",
+      `/artifacts${q || sessionId ? `?${[
+        q ? `q=${encodeURIComponent(q)}` : "",
+        sessionId ? `session_id=${encodeURIComponent(sessionId)}` : "",
+      ]
+        .filter(Boolean)
+        .join("&")}` : ""}`,
+    ),
+  getArtifact: (id: string) => request<Artifact>("GET", `/artifacts/${id}`),
+  renameArtifact: (id: string, title: string) =>
+    request<Artifact>("PATCH", `/artifacts/${id}`, { title }),
+  deleteArtifact: (id: string) =>
+    request<{ ok: boolean }>("DELETE", `/artifacts/${id}`),
+  downloadArtifact: async (id: string, filename: string) => {
+    const info = await getSidecarInfo();
+    const res = await fetch(`${info.url}/artifacts/${id}/download`, {
+      headers: info.token
+        ? { Authorization: `Bearer ${info.token}` }
+        : {},
+    });
+    if (!res.ok) throw new Error(`Could not download the artifact (HTTP ${res.status}).`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+  },
+
+  // -- bots (milestone 5) --------------------------------------------
+  // listBots already exists in the routines block below (same endpoint);
+  // the shared Bot shape is the interface at the bottom of this file.
+  createBot: (body: {
+    name: string;
+    persona: string;
+    instructions: string;
+    avatar_shape: string;
+    avatar_colour: string;
+    avatar_accessory: string;
+    description: string;
+    check_in: string;
+    model: string;
+  }) => request<Bot>("POST", "/bots", body),
+  updateBot: (
+    id: string,
+    body: {
+      name: string;
+      persona: string;
+      instructions: string;
+      avatar_shape: string;
+      avatar_colour: string;
+      avatar_accessory: string;
+      description: string;
+      check_in: string;
+      model: string;
+    },
+  ) => request<Bot>("PATCH", `/bots/${encodeURIComponent(id)}`, body),
+  deleteBot: (id: string) =>
+    request<{ ok: boolean }>("DELETE", `/bots/${encodeURIComponent(id)}`),
+  getBotSession: (id: string) =>
+    request<{ session_id: string }>(
+      "GET",
+      `/bots/${encodeURIComponent(id)}/session`,
+    ),
+  botTemplates: () =>
+    request<{
+      templates: {
+        id: string;
+        name: string;
+        category: string;
+        description: string;
+        instructions: string;
+        persona: string;
+        avatar: {
+          shape?: string;
+          colour?: string;
+          accessory?: string;
+        } | string | null;
+        model?: string | null;
+      }[];
+      source: "vps" | "built-in";
+      note: string;
+    }>("GET", "/vps/templates"),
+
+  // -- tool call log ---------------------------------------------------
+  toolLog: (limit = 100, sessionId?: string) =>
+    request<{ log: ToolLogEntry[] }>(
+      "GET",
+      `/tools/log?limit=${limit}${sessionId ? `&session_id=${encodeURIComponent(sessionId)}` : ""}`,
+    ),
+
+  // -- routines ---------------------------------------------------------
+  listRoutines: () => request<{ routines: Routine[] }>("GET", "/routines"),
+  createRoutine: (body: {
+    prompt: string;
+    trigger_type: "daily" | "interval" | "webhook";
+    time?: string;
+    interval_minutes?: number;
+    target_type: "bot" | "session";
+    target_id: string;
+  }) => request<Routine>("POST", "/routines", body),
+  updateRoutine: (id: string, patch: Partial<Routine>) =>
+    request<Routine>("PATCH", `/routines/${id}`, patch),
+  deleteRoutine: (id: string) =>
+    request<{ ok: boolean }>("DELETE", `/routines/${id}`),
+  runRoutineNow: (id: string) =>
+    request<{ ok: boolean }>("POST", `/routines/${id}/run`),
+  listRoutineRuns: (limit = 50) =>
+    request<{ runs: RoutineRun[] }>("GET", `/routines/runs?limit=${limit}`),
+  listBots: () => request<{ bots: Bot[] }>("GET", "/bots"),
+
+  // -- notifications (milestone 7) ------------------------------------
+  listNotifications: (limit = 100) =>
+    request<{ notifications: NotificationItem[]; unread: number }>(
+      "GET",
+      `/notifications?limit=${limit}`,
+    ),
+  markNotificationRead: (id: number) =>
+    request<{ ok: boolean; unread: number }>("POST", "/notifications/read", {
+      id,
+    }),
+  markAllNotificationsRead: () =>
+    request<{ ok: boolean; unread: number }>("POST", "/notifications/read", {
+      all: true,
+    }),
+  clearNotifications: () =>
+    request<{ ok: boolean }>("POST", "/notifications/clear"),
+
+  // -- launch at login ---------------------------------------------------
+  getLaunchAtLogin: () =>
+    request<LaunchAtLoginStatus>("GET", "/launch-at-login"),
+  setLaunchAtLogin: (enabled: boolean) =>
+    request<LaunchAtLoginStatus>("POST", "/launch-at-login", { enabled }),
+};
+
+export interface RunStep {
+  n: number;
+  tool: string;
+  args: Record<string, unknown>;
+  summary: string;
+  outcome: "ok" | "denied" | "error" | "refused";
+  result: string;
+  artifact_id: string | null;
+  duration_ms: number;
+}
+
+export interface RunState {
+  run_id: string;
+  session_id: string;
+  model: string;
+  status:
+    | "running"
+    | "waiting_approval"
+    | "done"
+    | "stopped"
+    | "capped"
+    | "error";
+  steps: RunStep[];
+  current_text: string;
+  current_plan: string;
+  pending_approval: {
+    tool: string;
+    args: Record<string, unknown>;
+    summary: string;
+    scope: string;
+  } | null;
+  final_reply: string;
+  tokens: number;
+  error: string;
+  step_count: number;
+  max_steps: number;
+  stopped: boolean;
+  capped: boolean;
+}
+
+export interface Artifact {
+  id: string;
+  session_id: string;
+  title: string;
+  kind: "code" | "document" | "table" | "chart";
+  filename: string;
+  path: string;
+  created_at: number;
+  updated_at: number;
+  content?: string;
+}
+
+export interface ToolLogEntry {
+  id: number;
+  ts: number;
+  session_id: string;
+  run_id: string;
+  tool: string;
+  target: string;
+  allowed: number;
+  reason: string;
+  duration_ms: number;
+}
+
+export interface Routine {
+  id: string;
+  prompt: string;
+  trigger_type: "daily" | "interval" | "webhook";
+  time: string | null;
+  interval_minutes: number | null;
+  target_type: "bot" | "session";
+  target_id: string;
+  paused: boolean;
+  webhook_secret: string | null;
+  last_run_at: string | null;
+  next_run_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RoutineRun {
+  id: string;
+  routine_id: string;
+  bot_id: string | null;
+  kind: string;
+  started_at: string | number;
+  ended_at: string | number | null;
+  status: string;
+  result: string | null;
+  tokens: number;
+}
+
+export interface Bot {
+  id: string;
+  name: string;
+  persona: string;
+  instructions: string;
+  avatar_shape: string;
+  avatar_colour: string;
+  avatar_accessory: string;
+  description: string;
+  check_in: string;
+  model: string;
+  next_check_in_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+
+export interface NotificationItem {
+  id: number;
+  kind: string;
+  title: string;
+  body: string;
+  created_at: number;
+  read: number;
+}
+
+export interface LaunchAtLoginStatus {
+  ok?: boolean;
+  enabled: boolean;
+  detail: string;
+  path: string | null;
+}
+
+/** A persisted tool step: a message with role "tool" whose content is
+ * the step JSON. Returns null when the message is not a step. */
+export function parseToolMessage(msg: ChatMessage): RunStep | null {
+  if (msg.role !== "tool") return null;
+  try {
+    const step = JSON.parse(msg.content) as RunStep;
+    if (typeof step.tool === "string" && typeof step.summary === "string") {
+      return step;
+    }
+  } catch {
+    /* not a step — an old-format tool message */
+  }
+  return null;
+}
