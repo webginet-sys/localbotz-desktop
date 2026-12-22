@@ -177,6 +177,21 @@ def wait_run(run_id, timeout=20):
     return last
 
 
+def wait_run_approving(run_id, timeout=30):
+    """Wait for a run, approving any approval card (high-risk tools
+    always ask, even in full mode)."""
+    deadline = time.time() + timeout
+    state = None
+    while time.time() < deadline:
+        _, state = call("GET", f"/runs/{run_id}")
+        if state["status"] == "waiting_approval":
+            call("POST", f"/runs/{run_id}/approve", {"decision": "once"})
+        elif state["status"] not in ("running",):
+            return state
+        time.sleep(0.2)
+    return state
+
+
 def get_session(sid):
     status, body = call("GET", f"/sessions/{sid}")
     assert status == 200, body
@@ -233,7 +248,7 @@ def test_shell_denylist():
                                  "arguments": {"command": "echo hello-tools"}}]},
                 {"text": "It printed hello-tools."}])
     run_id = start_run(sid, "Run echo.")
-    final = wait_run(run_id)
+    final = wait_run_approving(run_id)
     assert final["steps"][0]["outcome"] == "ok", final["steps"]
     assert "hello-tools" in final["steps"][0]["result"]
 
@@ -244,7 +259,7 @@ def test_shell_timeout():
                                  "arguments": {"command": "sleep 5", "timeout": 1}}]},
                 {"text": "Timed out."}])
     run_id = start_run(sid, "Sleep.")
-    final = wait_run(run_id)
+    final = wait_run_approving(run_id)
     assert "without finishing" in final["steps"][0]["result"]
 
 
@@ -328,11 +343,32 @@ def test_edit_mode_allows_files_blocks_shell():
 
 
 def test_full_mode_needs_no_approval():
+    # Ordinary mutating tools run without asking in full mode...
     sid = make_session("full")
+    reset_mock([{"tool_calls": [{"name": "write_file",
+                                 "arguments": {"path": "full-mode.txt",
+                                               "content": "yes"}}]},
+                {"text": "Done."}])
+    run_id = start_run(sid, "Write full-mode.txt.")
+    final = wait_run(run_id)
+    assert final["status"] == "done", final
+    assert final["steps"][0]["outcome"] == "ok"
+    # ...but high-risk tools (shell, delete) always ask, even in
+    # full mode, and the approval card is labelled high risk.
     reset_mock([{"tool_calls": [{"name": "run_shell",
                                  "arguments": {"command": "echo full-mode"}}]},
                 {"text": "Done."}])
     run_id = start_run(sid, "Run echo.")
+    deadline = time.time() + 10
+    state = None
+    while time.time() < deadline:
+        _, state = call("GET", f"/runs/{run_id}")
+        if state["status"] == "waiting_approval":
+            break
+        time.sleep(0.2)
+    assert state["status"] == "waiting_approval", state
+    assert state["pending_approval"]["risk"] == "high"
+    call("POST", f"/runs/{run_id}/approve", {"decision": "once"})
     final = wait_run(run_id)
     assert final["status"] == "done", final
     assert final["steps"][0]["outcome"] == "ok"

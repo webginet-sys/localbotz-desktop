@@ -110,6 +110,18 @@ export default function Guide() {
       </div>
 
       <div className={section}>
+        <h2 className="section-title">Team Chat, Canvas, Notebook, Backup</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Team Chat</strong> runs 2–6 named agents (hub aliases or <span className={code}>engine:</span> local models) in parallel, review, relay or commander mode; <span className={code}>@name</span> mentions route a prompt to one agent. Broadcast compares answers side by side. Every run saves a local transcript with tokens/cost and exports Markdown. Agents only ever use official provider APIs with your keys, or local models — never pooled consumer accounts.</li>
+          <li><strong>Canvas</strong> workflows are JSON graphs of prompt/model/tool/video/note/output nodes. Tool nodes run read-only tools freely; high-risk tools (shell, delete) need the node approval checkbox, and the emergency stop blocks them entirely.</li>
+          <li><strong>Notebook</strong> notes are Markdown files in the app data folder with local search — nothing leaves the PC.</li>
+          <li><strong>Backup</strong> exports a password-encrypted AES-256-GCM file (scrypt key derivation) with config, git profiles, transcripts, notes and workflows. Provider keys and secrets are scrubbed by default; including the encrypted vault is an explicit opt-in with a warning. Move the file over LAN/USB yourself — there is no cloud relay, and a QR code can only carry the filename/checksum, not the backup.</li>
+          <li><strong>Emergency stop</strong> (Backup &amp; Safety page) halts active runs and blocks mutating tools and team/canvas runs until resumed. High-risk desktop tools always ask for approval, in every permission mode.</li>
+          <li>Per-provider and per-agent-key budgets show remaining requests/cost and the monthly reset date on the Live Map and Agents dashboard; a provider over its monthly budget is skipped in failover.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
         <h2 className="section-title">Run the tests</h2>
         <pre className={pre}>{`npm run build        # TypeScript + frontend bundle (must be clean)
 npm run test:hub     # Creator Hub: providers, aliases, keys, budgets

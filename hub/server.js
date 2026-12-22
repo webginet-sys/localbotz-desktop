@@ -200,6 +200,8 @@ function publicProvider(p) {
     createdAt: p.createdAt, health: p.health,
     priceInputPer1M: Number(p.priceInputPer1M || 0),
     priceOutputPer1M: Number(p.priceOutputPer1M || 0),
+    monthlyRequestBudget: Number(p.monthlyRequestBudget || 0),
+    monthlyCostBudgetUsd: Number(p.monthlyCostBudgetUsd || 0),
   };
 }
 
@@ -245,6 +247,9 @@ function publicHubKey(k) {
     allowedAliases: k.allowedAliases, enabled: k.enabled,
     expiresAt: k.expiresAt, createdAt: k.createdAt,
     requestsThisMonth: requestsThisMonth(k.id),
+    requestsRemaining: k.monthlyRequestBudget
+      ? Math.max(0, k.monthlyRequestBudget - requestsThisMonth(k.id)) : null,
+    budgetResetAt: budgetResetAt(),
   };
 }
 
@@ -257,6 +262,39 @@ function requestsThisMonth(hubKeyId) {
   return store.state.usage.filter(
     (u) => u.hubKeyId === hubKeyId && u.timestamp.startsWith(mk) && u.status >= 200 && u.status < 300,
   ).length;
+}
+
+function budgetResetAt() {
+  const d = new Date();
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString();
+}
+function providerMonthUsage(providerId) {
+  const mk = monthKey();
+  const rows = store.state.usage.filter(
+    (u) => u.providerId === providerId && String(u.timestamp || '').startsWith(mk)
+      && u.status >= 200 && u.status < 300);
+  return {
+    requests: rows.length,
+    tokens: rows.reduce((sum, u) => sum + ((u.usage && u.usage.total_tokens) || 0), 0),
+    errors: store.state.usage.filter(
+      (u) => u.providerId === providerId && String(u.timestamp || '').startsWith(mk) && u.status >= 400).length,
+    estimatedCostUsd: Math.round(rows.reduce((sum, u) => sum + (u.estimatedCostUsd || 0), 0) * 1e6) / 1e6,
+  };
+}
+function providerBudget(provider) {
+  const month = providerMonthUsage(provider.id);
+  const reqBudget = Number(provider.monthlyRequestBudget || 0);
+  const costBudget = Number(provider.monthlyCostBudgetUsd || 0);
+  return {
+    month,
+    monthlyRequestBudget: reqBudget,
+    monthlyCostBudgetUsd: costBudget,
+    requestsRemaining: reqBudget ? Math.max(0, reqBudget - month.requests) : null,
+    costRemainingUsd: costBudget ? Math.max(0, Math.round((costBudget - month.estimatedCostUsd) * 1e6) / 1e6) : null,
+    resetAt: budgetResetAt(),
+    exceeded: Boolean((reqBudget && month.requests >= reqBudget)
+      || (costBudget && month.estimatedCostUsd >= costBudget)),
+  };
 }
 
 function providerHeaders(provider) {
@@ -454,6 +492,11 @@ async function executeChat(hubKey, body, { streamRes = null, checkBudget = true 
     const provider = store.state.providers.find((p) => p.id === route.providerId);
     if (!provider || !provider.enabled) {
       attempts.push({ provider: route.providerId, model: route.model, result: 'skipped (missing/disabled)' });
+      failedAttempts += 1;
+      continue;
+    }
+    if (providerBudget(provider).exceeded) {
+      attempts.push({ provider: provider.name, model: route.model, result: 'skipped (monthly budget reached)' });
       failedAttempts += 1;
       continue;
     }
@@ -1000,6 +1043,8 @@ async function handleAdmin(req, res, url) {
       id: newId('prov'), name: String(body.name), type, baseUrl,
       apiKeyEnc: body.apiKey ? encryptSecret(masterKey, String(body.apiKey)) : null,
       priceInputPer1M, priceOutputPer1M,
+      monthlyRequestBudget: Math.max(0, Math.round(Number(body.monthlyRequestBudget || 0)) || 0),
+      monthlyCostBudgetUsd: Math.max(0, Number(body.monthlyCostBudgetUsd || 0) || 0),
       enabled: body.enabled !== false,
       createdAt: new Date().toISOString(),
       health: { status: 'unknown', lastCheckedAt: null, lastError: null, cooldownUntil: null },
@@ -1045,6 +1090,12 @@ async function handleAdmin(req, res, url) {
         const v = validPrice(body.priceOutputPer1M);
         if (v === null) return sendError(res, 400, 'bad_request', 'priceOutputPer1M must be a number >= 0.');
         provider.priceOutputPer1M = v;
+      }
+      if (body.monthlyRequestBudget !== undefined) {
+        provider.monthlyRequestBudget = Math.max(0, Math.round(Number(body.monthlyRequestBudget || 0)) || 0);
+      }
+      if (body.monthlyCostBudgetUsd !== undefined) {
+        provider.monthlyCostBudgetUsd = Math.max(0, Number(body.monthlyCostBudgetUsd || 0) || 0);
       }
       store.save();
       return sendJson(res, 200, { provider: publicProvider(provider) });
@@ -1314,7 +1365,7 @@ async function handleAdmin(req, res, url) {
     });
     const allJobs = store.state.jobs.map(publicJob);
     return sendJson(res, 200, {
-      providers: store.state.providers.map(publicProvider),
+      providers: store.state.providers.map((x) => ({ ...publicProvider(x), budget: providerBudget(x) })),
       aliases: store.state.aliases,
       hubKeys,
       recent: usage.slice(-50).reverse(),

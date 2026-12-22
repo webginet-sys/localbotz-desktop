@@ -106,6 +106,7 @@ class Sidecar:
         self._videokit = None  # videokit.VideoKit, created on first use
         self._youtube = None  # youtube_research.YouTubeResearch (lazy)
         self._git_accounts = None  # git_accounts.GitAccounts (lazy)
+        self._multiagent = None  # multiagent.MultiAgentStore (lazy)
         self._init_db()
 
     def run_manager(self):
@@ -187,6 +188,19 @@ class Sidecar:
 
             self._git_accounts = GitAccounts(self.data_dir)
         return self._git_accounts
+
+    def multiagent(self):
+        """Team Chat / Broadcast / Canvas / Notebook / Backup /
+        Safety (lazy). Agents use hub aliases (official provider
+        APIs) or the local Engine only."""
+        if self._multiagent is None:
+            from multiagent import MultiAgentStore
+
+            self._multiagent = MultiAgentStore(
+                self.data_dir, sidecar=self,
+                config_provider=lambda: self.get_settings(),
+                config_applier=lambda cfg: self.put_settings(cfg))
+        return self._multiagent
 
     # -- database ------------------------------------------------------
     def _connect(self) -> sqlite3.Connection:
@@ -1507,6 +1521,97 @@ def make_handler(sidecar: Sidecar):
                     except GitAccountsError as e:
                         return self._send(400, {"error": str(e)})
                     return self._send(404, {"error": f"Unknown git-accounts route: {path}"})
+
+                # -- Team Chat / Canvas / Notebook / Backup / Safety --
+                if path.startswith(("/team/", "/notebook", "/canvas/",
+                                    "/backup/", "/safety/")):
+                    from multiagent import MultiAgentError
+                    from urllib.parse import parse_qs, urlparse
+
+                    ma = sidecar.multiagent()
+                    try:
+                        body = self._body() if self.command == "POST" else {}
+                        if path == "/team/run" and self.command == "POST":
+                            return self._send(200, ma.run_team(
+                                str(body.get("mode") or "parallel"),
+                                str(body.get("prompt") or ""),
+                                body.get("agents") or []))
+                        if path == "/team/broadcast" and self.command == "POST":
+                            return self._send(200, ma.broadcast(
+                                str(body.get("prompt") or ""),
+                                body.get("agents") or []))
+                        if path == "/team/transcripts" and self.command == "GET":
+                            return self._send(200, {
+                                "transcripts": ma.list_transcripts()})
+                        if path.startswith("/team/transcripts/") \
+                                and self.command == "GET":
+                            found = ma.get_transcript(
+                                path[len("/team/transcripts/"):])
+                            if not found:
+                                return self._send(404, {
+                                    "error": "No such transcript."})
+                            return self._send(200, found)
+                        if path == "/team/transcripts/delete" \
+                                and self.command == "POST":
+                            return self._send(200, {"deleted": ma.delete_transcript(
+                                str(body.get("id") or ""))})
+                        if path == "/notebook" and self.command == "GET":
+                            q = (parse_qs(urlparse(self.path).query)
+                                 .get("q") or [""])[0]
+                            return self._send(200, {"notes": ma.list_notes(q)})
+                        if path == "/notebook" and self.command == "POST":
+                            return self._send(201, {"note": ma.add_note(
+                                str(body.get("title") or ""),
+                                str(body.get("body") or ""))})
+                        if path == "/notebook/update" and self.command == "POST":
+                            note = ma.update_note(
+                                str(body.get("id") or ""),
+                                str(body.get("title") or ""),
+                                str(body.get("body") or ""))
+                            if not note:
+                                return self._send(404, {"error": "No such note."})
+                            return self._send(200, {"note": note})
+                        if path == "/notebook/delete" and self.command == "POST":
+                            return self._send(200, {"deleted": ma.delete_note(
+                                str(body.get("id") or ""))})
+                        if path == "/canvas/workflows" and self.command == "GET":
+                            return self._send(200, {
+                                "workflows": ma.list_workflows()})
+                        if path == "/canvas/workflows" and self.command == "POST":
+                            return self._send(200, {
+                                "workflow": ma.save_workflow(body)})
+                        if path == "/canvas/delete" and self.command == "POST":
+                            return self._send(200, {"deleted": ma.delete_workflow(
+                                str(body.get("id") or ""))})
+                        if path == "/canvas/run" and self.command == "POST":
+                            return self._send(200, ma.run_workflow(
+                                body.get("workflow") or body.get("id") or "",
+                                str(body.get("input") or "")))
+                        if path == "/backup/export" and self.command == "POST":
+                            return self._send(200, ma.export_backup(
+                                str(body.get("password") or ""),
+                                include_vault=bool(body.get("include_vault"))))
+                        if path == "/backup/import" and self.command == "POST":
+                            return self._send(200, ma.import_backup(
+                                str(body.get("password") or ""),
+                                str(body.get("content_b64") or "")))
+                        if path == "/safety/status" and self.command == "GET":
+                            return self._send(200, ma.safety_status())
+                        if path == "/safety/emergency-stop" \
+                                and self.command == "POST":
+                            status = ma.emergency_stop(
+                                str(body.get("reason") or ""))
+                            try:
+                                stopped = sidecar.run_manager().stop_all()
+                            except Exception:
+                                stopped = {"stopped_runs": 0}
+                            return self._send(200, {**status, **stopped})
+                        if path == "/safety/resume" and self.command == "POST":
+                            return self._send(200, ma.resume_safety())
+                    except MultiAgentError as e:
+                        return self._send(400, {"error": str(e)})
+                    return self._send(404, {
+                        "error": f"Unknown route: {path}"})
                 if path == "/updates/github" and self.command == "GET":
                     # GitHub Releases check (Settings -> About). Reports
                     # state + links only; never downloads/installs.

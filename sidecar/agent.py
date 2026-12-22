@@ -155,6 +155,20 @@ class RunManager:
             run["_approval"].set()
         return _public(run)
 
+    def stop_all(self) -> dict:
+        """Emergency stop: stop every active run now."""
+        with self._lock:
+            runs = list(self.runs.values())
+        stopped = 0
+        for run in runs:
+            if run["status"] in ("running", "waiting_approval"):
+                run["_stop"].set()
+                if run["status"] == "waiting_approval":
+                    run["_approval_decision"] = "deny"
+                    run["_approval"].set()
+                stopped += 1
+        return {"stopped_runs": stopped}
+
     def continue_run(self, run_id: str) -> dict:
         with self._lock:
             run = self.runs.get(run_id)
@@ -561,8 +575,20 @@ class RunManager:
         # Permission: read-only tools never need approval. Mutating
         # tools do, unless the mode allows them or the user already
         # said "always" for this tool + target in this session.
+        # Emergency stop: no tool runs while it is on.
+        if tools_mod.emergency_stopped(sidecar)["stopped"]:
+            tools_mod.log_tool(sidecar, run["session_id"], run["run_id"],
+                               tool, _approval_scope(tool, args), False,
+                               "Emergency stop is on.", 0)
+            _record("denied", "Emergency stop is on — tool blocked. "
+                              "Resume from Backup & Safety to continue.")
+            run["_stop"].set()
+            return
         needs_approval = False
-        if definition["mutating"]:
+        if tool in tools_mod.HIGH_RISK_TOOLS:
+            # High-risk tools always ask, in every permission mode.
+            needs_approval = True
+        elif definition["mutating"]:
             mode = run["permission_mode"]
             if mode == "full":
                 needs_approval = False
@@ -571,7 +597,7 @@ class RunManager:
             else:
                 needs_approval = True
         scope = _approval_scope(tool, args)
-        if (needs_approval and
+        if (needs_approval and tool not in tools_mod.HIGH_RISK_TOOLS and
                 tools_mod.is_always_allowed(sidecar, run["session_id"], tool, scope)):
             needs_approval = False
         if needs_approval:
@@ -579,6 +605,7 @@ class RunManager:
             run["pending_approval"] = {
                 "tool": tool, "args": step["args"],
                 "summary": step["summary"], "scope": scope,
+                "risk": tools_mod.tool_risk(tool),
             }
             run["_approval"].clear()
             run["_approval_decision"] = None

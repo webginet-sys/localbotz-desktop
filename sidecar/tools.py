@@ -143,6 +143,28 @@ TOOL_DEFS = [
 
 TOOL_BY_NAME = {t["name"]: t for t in TOOL_DEFS}
 
+# High-risk desktop/MCP tools always need a fresh user approval —
+# permission mode "full" and a previous "always" do not bypass them.
+HIGH_RISK_TOOLS = frozenset({"run_shell", "delete_file"})
+
+
+def tool_risk(tool: str) -> str:
+    return "high" if tool in HIGH_RISK_TOOLS else "low"
+
+
+def emergency_stopped(sidecar) -> dict:
+    """Emergency-stop kill switch state (multiagent/safety.json,
+    written by the Safety page). Missing/corrupt file = not stopped."""
+    try:
+        path = sidecar.data_dir / "multiagent" / "safety.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and data.get("stopped"):
+            return {"stopped": True, "reason": str(data.get("reason") or ""),
+                    "ts": data.get("ts")}
+    except Exception:
+        pass
+    return {"stopped": False, "reason": "", "ts": None}
+
 # ---------------------------------------------------------------- tool groups
 #
 # Design doc section 6 lists 12 tool groups with a default permission
@@ -860,6 +882,11 @@ def execute_tool(sidecar, session: dict | None, tool: str, args: dict,
     """Run one tool and return its result dict. Raises ToolError when
     refused or failed. Every call is logged."""
     started = time.time()
+    if emergency_stopped(sidecar)["stopped"] and \
+            TOOL_BY_NAME.get(tool, {}).get("mutating"):
+        raise ToolError(
+            "Emergency stop is on — mutating tools are blocked. "
+            "Resume from the Backup & Safety page to continue.")
     target = ""
     if isinstance(args, dict):
         target = str(args.get("path") or args.get("command") or args.get("title") or "")[:512]

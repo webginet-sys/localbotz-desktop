@@ -50,6 +50,8 @@ export interface HubProvider {
   hasApiKey: boolean;
   enabled: boolean;
   health: { status: string; lastError: string | null; cooldownUntil: string | null };
+  monthlyRequestBudget?: number;
+  monthlyCostBudgetUsd?: number;
 }
 
 export interface HubUsage {
@@ -122,6 +124,8 @@ export interface HubLiveKey {
   enabled: boolean;
   expiresAt: string | null;
   requestsThisMonth: number;
+  requestsRemaining?: number | null;
+  budgetResetAt?: string;
   month: {
     requests: number;
     tokens: number;
@@ -183,6 +187,17 @@ export interface HubLiveAlert {
 }
 
 export interface HubLiveProvider extends HubProvider {
+  monthlyRequestBudget?: number;
+  monthlyCostBudgetUsd?: number;
+  budget?: {
+    month: { requests: number; tokens: number; errors: number; estimatedCostUsd: number };
+    monthlyRequestBudget: number;
+    monthlyCostBudgetUsd: number;
+    requestsRemaining: number | null;
+    costRemainingUsd: number | null;
+    resetAt: string;
+    exceeded: boolean;
+  };
   requestsThisMonth?: number;
   requests?: number;
   month?: { requests?: number; tokens?: number; errors?: number; estimatedCostUsd?: number };

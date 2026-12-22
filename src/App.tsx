@@ -11,6 +11,10 @@ import Hub from "./pages/Hub";
 import Models from "./pages/Models";
 import Connections from "./pages/Connections";
 import GitAccounts from "./pages/GitAccounts";
+import TeamChat from "./pages/TeamChat";
+import Canvas from "./pages/Canvas";
+import Notebook from "./pages/Notebook";
+import BackupSafety from "./pages/BackupSafety";
 import VideoKit from "./pages/VideoKit";
 import YouTubeResearch from "./pages/YouTubeResearch";
 import Guide from "./pages/Guide";
@@ -28,18 +32,21 @@ const HEARTBEAT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 let tabCounter = 0;
 function newTab(view: ViewId, settingsPage?: string, sessionId?: string): Tab {
   tabCounter += 1;
+  const titles: Partial<Record<ViewId, string>> = {
+    teamchat: "Team Chat",
+    canvas: "Canvas",
+    notebook: "Notebook",
+    backup: "Backup & Safety",
+    gitaccounts: "Git Accounts",
+    videokit: "Video Kit",
+    youtube: "YouTube",
+  };
   const title =
     view === "settings"
       ? `Settings — ${SETTINGS_PAGES.find((p) => p.id === settingsPage)?.label ?? "General"}`
       : view === "sessions"
         ? `Session ${tabCounter}`
-        : view === "gitaccounts"
-          ? "Git Accounts"
-          : view === "videokit"
-            ? "Video Kit"
-            : view === "youtube"
-              ? "YouTube"
-              : view.charAt(0).toUpperCase() + view.slice(1);
+        : (titles[view] ?? view.charAt(0).toUpperCase() + view.slice(1));
   return { id: `tab-${tabCounter}`, title, view, settingsPage, sessionId };
 }
 
@@ -340,6 +347,16 @@ export default function App() {
           )}
           {activeTab.view === "connections" && (
             <Connections readOnly={readOnly} />
+          )}
+          {activeTab.view === "teamchat" && (
+            <TeamChat readOnly={readOnly} />
+          )}
+          {activeTab.view === "canvas" && <Canvas readOnly={readOnly} />}
+          {activeTab.view === "notebook" && (
+            <Notebook readOnly={readOnly} />
+          )}
+          {activeTab.view === "backup" && (
+            <BackupSafety readOnly={readOnly} />
           )}
           {activeTab.view === "gitaccounts" && (
             <GitAccounts readOnly={readOnly} />

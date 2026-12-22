@@ -8,6 +8,10 @@ export type ViewId =
   | "hub"
   | "models"
   | "connections"
+  | "teamchat"
+  | "canvas"
+  | "notebook"
+  | "backup"
   | "gitaccounts"
   | "videokit"
   | "youtube"
@@ -33,6 +37,10 @@ export const NAV_ITEMS: { id: ViewId; label: string; icon: string }[] = [
   { id: "hub", label: "Hub", icon: "🛰️" },
   { id: "models", label: "Models", icon: "🧠" },
   { id: "connections", label: "Connections", icon: "🔌" },
+  { id: "teamchat", label: "Team Chat", icon: "👥" },
+  { id: "canvas", label: "Canvas", icon: "🧩" },
+  { id: "notebook", label: "Notebook", icon: "📓" },
+  { id: "backup", label: "Backup & Safety", icon: "🛡️" },
   { id: "gitaccounts", label: "Git Accounts", icon: "🔀" },
   { id: "videokit", label: "Video Kit", icon: "🎬" },
   { id: "youtube", label: "YouTube", icon: "▶️" },

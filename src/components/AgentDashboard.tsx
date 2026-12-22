@@ -112,7 +112,9 @@ export default function AgentDashboard({
                       <div className="flex justify-between text-xs text-gray-500">
                         <span>
                           {fmtNum(used)} requests this month
-                          {budget && budget > 0 ? ` of ${fmtNum(budget)}` : " · no budget cap"}
+                          {budget && budget > 0
+                            ? ` of ${fmtNum(budget)} · ${fmtNum(k.requestsRemaining ?? Math.max(0, budget - used))} left${k.budgetResetAt ? ` · resets ${new Date(k.budgetResetAt).toLocaleDateString()}` : ""}`
+                            : " · no budget cap"}
                         </span>
                         {pct !== null && <span>{pct}%</span>}
                       </div>

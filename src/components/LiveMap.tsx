@@ -203,6 +203,21 @@ export default function LiveMap({
                           {p.type} · {dot.label}
                           {p.hasApiKey ? " · key saved" : ""}
                         </div>
+                        {p.budget && (p.budget.monthlyRequestBudget > 0 || p.budget.monthlyCostBudgetUsd > 0) ? (
+                          <div className={`text-xs ${p.budget.exceeded ? "font-semibold text-red-600" : "text-gray-500"}`}>
+                            {p.budget.monthlyRequestBudget > 0 &&
+                              `${fmtNum(p.budget.requestsRemaining)} of ${fmtNum(p.budget.monthlyRequestBudget)} requests left`}
+                            {p.budget.monthlyRequestBudget > 0 && p.budget.monthlyCostBudgetUsd > 0 && " · "}
+                            {p.budget.monthlyCostBudgetUsd > 0 &&
+                              `$${(p.budget.costRemainingUsd ?? 0).toFixed(2)} of $${p.budget.monthlyCostBudgetUsd.toFixed(2)} left`}
+                            {` · resets ${new Date(p.budget.resetAt).toLocaleDateString()}`}
+                            {p.budget.exceeded ? " · budget reached, route skipped" : ""}
+                          </div>
+                        ) : (
+                          <div className="text-xs text-gray-400">
+                            {fmtNum(p.budget?.month.requests ?? req ?? 0)} requests this month · no budget cap
+                          </div>
+                        )}
                         {p.health?.lastError && (
                           <div className="text-xs text-red-600">{p.health.lastError}</div>
                         )}

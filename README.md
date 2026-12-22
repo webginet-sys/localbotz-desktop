@@ -66,6 +66,22 @@ Your prompts, files and outputs stay on your computer.
   repository. Exact commands are previewed first and previous values are
   backed up for restore; tokens stay in `gh` / the OS credential manager
   and private keys are never read.
+- 👥 **Team Chat & Broadcast** — put 2–6 agents (hub aliases or the local
+  engine, each with a name and role) on one task: parallel discussion,
+  draft → review → final, relay chain, or a commander that plans, delegates
+  and merges. `@agent` mentions route to one agent; Broadcast compares
+  answers side by side with tokens and cost per answer. Transcripts are
+  saved locally and export as Markdown.
+- 🧩 **Canvas workflows** — connect prompt, model, tool, video, note and
+  output nodes on a simple canvas, run the graph, save/load it as JSON.
+  High-risk tool nodes need explicit approval.
+- 📓 **Notebook** — local Markdown notes with search.
+- 🛡️ **Encrypted backup & safety** — password-encrypted (AES-256-GCM)
+  export/import of config, profiles, transcripts, notes and workflows.
+  Provider keys are excluded by default; including the encrypted vault
+  needs an explicit opt-in. Transfer the file over your LAN or USB — no
+  cloud relay. An emergency-stop kill switch blocks runs and mutating
+  tools, and high-risk desktop tools always ask for approval.
 - 📊 **Usage & cost, clearly** — token activity heatmap, input/cached/output
   tokens, requests, generation speed, time-to-first-token, estimated spend.
 - 🔒 **Private by design** — local-first; cloud calls use *your* official
@@ -86,6 +102,10 @@ Until then, these are the screens in the app today:
 | **Hub** | Providers, alias routes, failover, requests and cost |
 | **Connections** | Coding agents detected, one-click connect |
 | **Git Accounts** | Git identity profiles, one-click switch with backup/restore |
+| **Team Chat** | 2–6 agents: parallel, review, relay, commander, broadcast compare |
+| **Canvas** | Node workflows: prompt/model/tool/video, run + save JSON |
+| **Notebook** | Local Markdown notes with search |
+| **Backup & Safety** | Encrypted backup export/import, emergency stop |
 | **Usage** | Token heatmap, speed, time-to-first-token |
 | **Sessions** | Chat with local or cloud models, tools and artifacts |
 

@@ -174,3 +174,68 @@ def chat_stream(sidecar, alias: str, messages: list[dict],
         tool_calls.append({"name": slot["name"],
                            "arguments": args if isinstance(args, dict) else {}})
     return "".join(parts), tool_calls, tokens
+
+
+def chat_once(sidecar, alias: str, messages: list[dict],
+              timeout: int = 300) -> dict:
+    """One non-streaming hub chat turn.
+
+    Returns {text, tokens, cost_usd, provider, model}. ``cost_usd`` is
+    None unless the hub reports a cost in usage — we never invent a
+    price. Provider/model come from the hub's X-Creator-Hub-* response
+    headers when present, else the response body, else the alias.
+    Official provider APIs only, via the hub; no consumer logins.
+    """
+    key = ensure_app_key(sidecar)
+    body = {"model": alias, "messages": messages, "stream": False}
+    req = urllib.request.Request(
+        hub_url() + "/v1/chat/completions", method="POST",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            headers = resp.headers
+            raw = resp.read()
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read() or b"{}")
+        except Exception:
+            detail = {}
+        msg = (detail.get("error") or {}).get("message") or f"HTTP {e.code}"
+        raise HubError(f"Creator Hub ({alias}): {msg}")
+    except Exception as e:
+        raise HubError(
+            "Creator Hub is not running on this computer. In the desktop "
+            f"app it starts automatically; in dev start it with `npm run hub`. ({e})")
+    try:
+        data = json.loads(raw or b"{}")
+    except Exception:
+        raise HubError(f"Creator Hub ({alias}) sent a reply we could not read.")
+    if isinstance(data.get("error"), dict) and data["error"].get("message"):
+        raise HubError(f"Creator Hub ({alias}): {data['error']['message']}")
+    text = ""
+    choices = data.get("choices") or []
+    if choices:
+        content = (choices[0].get("message") or {}).get("content")
+        if isinstance(content, str):
+            text = content
+        elif isinstance(content, list):
+            text = "".join(str(part.get("text") or "")
+                           for part in content if isinstance(part, dict))
+    usage = data.get("usage") or {}
+    try:
+        tokens = int(usage.get("total_tokens") or 0)
+    except (TypeError, ValueError):
+        tokens = 0
+    cost = usage.get("cost_usd", data.get("cost_usd"))
+    try:
+        cost_usd = float(cost) if cost is not None else None
+    except (TypeError, ValueError):
+        cost_usd = None
+    provider = (headers.get("X-Creator-Hub-Provider")
+                or data.get("provider") or "Creator Hub")
+    model = (headers.get("X-Creator-Hub-Model")
+             or data.get("model") or alias)
+    return {"text": text, "tokens": tokens, "cost_usd": cost_usd,
+            "provider": str(provider), "model": str(model)}
