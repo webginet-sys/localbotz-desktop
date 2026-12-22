@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { sidecar } from "../lib/sidecar";
 import type { DashboardStats } from "../lib/types";
+import type { ViewId } from "../lib/nav";
+import { office, type OfficeDashboard } from "../lib/office";
+import { FeedPreview } from "./Feed";
+import { IdeasPreview } from "./Ideas";
 
 /**
  * Home dashboard — the screen the user sees every day. Every number
@@ -125,7 +129,88 @@ type ActivityItem = {
   icon: string;
 };
 
-export default function Home({ onOpenSessions }: { onOpenSessions: () => void }) {
+/** Office at a glance, from GET /office/dashboard (real local data
+ * only; an unreachable sidecar shows an honest error + retry). */
+function OfficePreview({ onNavigate }: { onNavigate?: (view: ViewId) => void }) {
+  const [data, setData] = useState<OfficeDashboard | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      setData(await office.dashboard());
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const cells: { label: string; value: string; view: ViewId }[] = data
+    ? [
+        { label: "Meetings today", value: String(data.today_meetings.length), view: "meetings" },
+        { label: "Tasks due today", value: String(data.today_tasks.length), view: "tasks" },
+        { label: "Overdue tasks", value: String(data.overdue_tasks.length), view: "tasks" },
+        {
+          label: "Sales this month",
+          value: `${data.sales_currency ? `${data.sales_currency} ` : ""}${data.sales_this_month_total.toLocaleString()} (${data.sales_this_month_count})`,
+          view: "sales",
+        },
+      ]
+    : [];
+  return (
+    <section className="card md:col-span-2" aria-label="Office preview">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="section-title !mb-0">🏢 Office</h2>
+        {onNavigate && (
+          <div className="flex gap-1">
+            <button className="btn-ghost !px-3 !py-1.5 text-sm" onClick={() => onNavigate("reminders")}>
+              Reminders
+            </button>
+            <button className="btn-ghost !px-3 !py-1.5 text-sm" onClick={() => onNavigate("office")}>
+              Open office
+            </button>
+          </div>
+        )}
+      </div>
+      {loading && !data ? (
+        <p className="mt-2 text-sm text-gray-500">Loading your office…</p>
+      ) : error && !data ? (
+        <p className="mt-2 text-sm text-red-700 dark:text-red-300">
+          Could not load your office.{" "}
+          <button className="underline" onClick={() => void load()}>
+            Try again
+          </button>
+        </p>
+      ) : (
+        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+          {cells.map((c) => (
+            <button
+              key={c.label}
+              className="rounded-md bg-gray-50 p-3 text-left dark:bg-slate-800"
+              onClick={() => onNavigate?.(c.view)}
+              disabled={!onNavigate}
+            >
+              <div className="text-xs text-gray-500">{c.label}</div>
+              <div className="text-xl font-bold">{c.value}</div>
+            </button>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+export default function Home({
+  onOpenSessions,
+  onNavigate,
+}: {
+  onOpenSessions: () => void;
+  onNavigate?: (view: ViewId) => void;
+}) {
   const [range, setRange] = useState<"7d" | "30d">("7d");
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -207,6 +292,12 @@ export default function Home({ onOpenSessions }: { onOpenSessions: () => void })
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="mt-6 grid gap-4 md:grid-cols-2">
+        <OfficePreview onNavigate={onNavigate} />
+        <FeedPreview onOpen={onNavigate ? () => onNavigate("feed") : undefined} />
+        <IdeasPreview onOpen={onNavigate ? () => onNavigate("ideas") : undefined} />
       </div>
 
       {loading && !stats && <p className="mt-6 text-sm text-gray-500">Loading your activity…</p>}

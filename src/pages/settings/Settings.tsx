@@ -15,6 +15,10 @@ import Browser from "./Browser";
 import Devices from "./Devices";
 import Keyboard from "./Keyboard";
 import About from "./About";
+import SecureCredentials from "./SecureCredentials";
+import Permissions from "./Permissions";
+import DataControls from "./DataControls";
+import BrowserPermissions from "./BrowserPermissions";
 
 /** Settings shell: left nav (General / Chat / Storage / Network /
  * Usage / About first, then the rest of LocalBotz settings),
@@ -24,11 +28,13 @@ export default function Settings({
   onNavigate,
   license,
   onLicenseChange,
+  readOnly = false,
 }: {
   page: string;
   onNavigate: (page: string) => void;
   license: LicenseState;
   onLicenseChange: (s: LicenseState) => void;
+  readOnly?: boolean;
 }) {
   const navButton = (p: { id: string; label: string; icon: string }) => (
     <button
@@ -63,6 +69,12 @@ export default function Settings({
         {page === "models" && <Models />}
         {page === "environment" && <Environment />}
         {page === "browser" && <Browser />}
+        {page === "browser-permissions" && (
+          <BrowserPermissions readOnly={readOnly} />
+        )}
+        {page === "credentials" && <SecureCredentials readOnly={readOnly} />}
+        {page === "permissions" && <Permissions readOnly={readOnly} />}
+        {page === "data-controls" && <DataControls readOnly={readOnly} />}
         {page === "devices" && <Devices />}
         {page === "keyboard" && <Keyboard />}
         {page === "about" && <About />}

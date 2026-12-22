@@ -7,6 +7,8 @@ import Bots from "./pages/Bots";
 import Routines from "./pages/Routines";
 import Artifacts from "./pages/Artifacts";
 import Library from "./pages/Library";
+import Spaces from "./pages/Spaces";
+import LibraryItems from "./pages/LibraryItems";
 import Hub from "./pages/Hub";
 import Models from "./pages/Models";
 import Connections from "./pages/Connections";
@@ -21,9 +23,35 @@ import BackupSafety from "./pages/BackupSafety";
 import VideoKit from "./pages/VideoKit";
 import YouTubeResearch from "./pages/YouTubeResearch";
 import Guide from "./pages/Guide";
+import OfficeDashboard from "./pages/office/OfficeDashboard";
+import Goals from "./pages/office/Goals";
+import MeetingBoard from "./pages/office/MeetingBoard";
+import Meetings from "./pages/office/Meetings";
+import Tasks from "./pages/office/Tasks";
+import SalesReports from "./pages/office/SalesReports";
+import Quotations from "./pages/office/Quotations";
+import Invoices from "./pages/office/Invoices";
+import EmailCenter from "./pages/office/EmailCenter";
+import Reminders from "./pages/office/Reminders";
+import OfficeFiles from "./pages/office/OfficeFiles";
+import CompanyProfile from "./pages/office/CompanyProfile";
+import ExcelEditor from "./pages/office/ExcelEditor";
+import WordEditor from "./pages/office/WordEditor";
+import Drawings from "./pages/Drawings";
+import Feed from "./pages/Feed";
+import Ideas from "./pages/Ideas";
+import Integrations from "./pages/Integrations";
+import ConnectorsCatalog from "./pages/ConnectorsCatalog";
+import BrowserAgent from "./pages/BrowserAgent";
 import { hub } from "./lib/hub";
 import Settings from "./pages/settings/Settings";
-import { SETTINGS_PAGES, type Tab, type ViewId } from "./lib/nav";
+import {
+  NAV_ITEMS,
+  SETTINGS_PAGES,
+  SETTINGS_PAGES_MORE,
+  type Tab,
+  type ViewId,
+} from "./lib/nav";
 import { activate, heartbeat, loadLicenseState } from "./lib/license";
 import { sidecar } from "./lib/sidecar";
 import Home from "./pages/Home";
@@ -35,25 +63,33 @@ const HEARTBEAT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 let tabCounter = 0;
 function newTab(view: ViewId, settingsPage?: string, sessionId?: string): Tab {
   tabCounter += 1;
+  // Tab titles: the rail label, with fuller names where the rail
+  // label alone would be ambiguous (e.g. Office "Dashboard").
   const titles: Partial<Record<ViewId, string>> = {
-    teamchat: "Team Chat",
-    canvas: "Canvas",
-    notebook: "Notebook",
-    memory: "Memory",
-    skills: "Skills",
-    addlink: "Add from link",
-    backup: "Backup & Safety",
-    gitaccounts: "Git Accounts",
-    videokit: "Video Kit",
-    youtube: "YouTube",
+    office: "Office Dashboard",
+    board: "Meeting Board",
+    sales: "Sales Reports",
+    email: "Email Center",
+    company: "Company Profile",
+    excel: "Excel Editor",
+    word: "Word Editor",
   };
   const title =
     view === "settings"
-      ? `Settings — ${SETTINGS_PAGES.find((p) => p.id === settingsPage)?.label ?? "General"}`
+      ? `Settings — ${[...SETTINGS_PAGES, ...SETTINGS_PAGES_MORE].find((p) => p.id === settingsPage)?.label ?? "General"}`
       : view === "sessions"
         ? `Session ${tabCounter}`
-        : (titles[view] ?? view.charAt(0).toUpperCase() + view.slice(1));
+        : (titles[view] ??
+          NAV_ITEMS.find((i) => i.id === view)?.label ??
+          view.charAt(0).toUpperCase() + view.slice(1));
   return { id: `tab-${tabCounter}`, title, view, settingsPage, sessionId };
+}
+
+/** Padded page container for pages that render bare content
+ * (Office pages, Integrations, Connectors); other pages bring
+ * their own padding. */
+function PagePad({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto w-full max-w-7xl px-6 py-6">{children}</div>;
 }
 
 export default function App() {
@@ -306,6 +342,8 @@ export default function App() {
           onSelect={setActiveTabId}
           onClose={closeTab}
           onNew={() => openView("sessions")}
+          readOnly={readOnly}
+          onOpenReminders={() => openView("reminders")}
         />
         <ReadOnlyBanner
           license={license}
@@ -326,7 +364,44 @@ export default function App() {
         )}
         <main className="min-h-0 flex-1 overflow-y-auto bg-[#f7fafa] dark:bg-slate-950">
           {activeTab.view === "home" && (
-            <Home onOpenSessions={() => openView("sessions")} />
+            <Home
+              onOpenSessions={() => openView("sessions")}
+              onNavigate={openView}
+            />
+          )}
+          {activeTab.view === "office" && (
+            <PagePad><OfficeDashboard readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "goals" && <PagePad><Goals readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "board" && <PagePad><MeetingBoard readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "meetings" && <PagePad><Meetings readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "tasks" && <PagePad><Tasks readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "sales" && <PagePad><SalesReports readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "quotations" && (
+            <PagePad><Quotations readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "invoices" && <PagePad><Invoices readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "email" && <PagePad><EmailCenter readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "reminders" && <PagePad><Reminders readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "officefiles" && (
+            <PagePad><OfficeFiles readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "company" && (
+            <PagePad><CompanyProfile readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "drawings" && <Drawings readOnly={readOnly} />}
+          {activeTab.view === "excel" && <PagePad><ExcelEditor readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "word" && <PagePad><WordEditor readOnly={readOnly} /></PagePad>}
+          {activeTab.view === "feed" && <Feed readOnly={readOnly} />}
+          {activeTab.view === "ideas" && <Ideas readOnly={readOnly} />}
+          {activeTab.view === "integrations" && (
+            <PagePad><Integrations readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "connectors" && (
+            <PagePad><ConnectorsCatalog readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "browseragent" && (
+            <BrowserAgent readOnly={readOnly} />
           )}
           {activeTab.view === "sessions" && (
             <Sessions
@@ -344,6 +419,19 @@ export default function App() {
           )}
           {activeTab.view === "library" && (
             <Library license={license} readOnly={readOnly} />
+          )}
+          {activeTab.view === "spaces" && <Spaces readOnly={readOnly} />}
+          {activeTab.view === "documents" && (
+            <LibraryItems kind="document" readOnly={readOnly} />
+          )}
+          {activeTab.view === "images" && (
+            <LibraryItems kind="image" readOnly={readOnly} />
+          )}
+          {activeTab.view === "videos" && (
+            <LibraryItems kind="video" readOnly={readOnly} />
+          )}
+          {activeTab.view === "podcasts" && (
+            <LibraryItems kind="podcast" readOnly={readOnly} />
           )}
           {activeTab.view === "hub" && (
             <Hub
@@ -396,6 +484,7 @@ export default function App() {
               onNavigate={(page) => openView("settings", page)}
               license={license}
               onLicenseChange={setLicense}
+              readOnly={readOnly}
             />
           )}
         </main>

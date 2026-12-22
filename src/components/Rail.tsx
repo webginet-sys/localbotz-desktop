@@ -1,4 +1,4 @@
-import { NAV_ITEMS, type ViewId } from "../lib/nav";
+import { NAV_SECTIONS, type ViewId } from "../lib/nav";
 import type { LicenseState } from "../lib/types";
 import { useSettings } from "../lib/settings";
 
@@ -43,19 +43,37 @@ export default function Rail({
         )}
       </div>
 
-      <nav className="flex-1 space-y-0.5 px-2 py-2">
-        {NAV_ITEMS.map((item) => (
-          <button
-            key={item.id}
-            className={`rail-btn ${view === item.id ? "active" : ""} ${
-              iconsOnly ? "justify-center" : ""
-            }`}
-            onClick={() => onNavigate(item.id)}
-            title={item.label}
-          >
-            <span className="text-lg">{item.icon}</span>
-            {!iconsOnly && item.label}
-          </button>
+      <nav className="min-h-0 flex-1 overflow-y-auto px-2 py-2">
+        {NAV_SECTIONS.map((section, sectionIndex) => (
+          <div key={section.label ?? `section-${sectionIndex}`}>
+            {section.label &&
+              (iconsOnly ? (
+                <div
+                  className="mx-2 my-2 border-t border-gray-200 dark:border-slate-700"
+                  title={section.label}
+                  aria-label={section.label}
+                />
+              ) : (
+                <div className="px-2 pt-3 pb-1 text-[11px] font-bold tracking-wider text-gray-400 uppercase dark:text-slate-500">
+                  {section.label}
+                </div>
+              ))}
+            <div className="space-y-0.5">
+              {section.items.map((item) => (
+                <button
+                  key={item.id}
+                  className={`rail-btn ${view === item.id ? "active" : ""} ${
+                    iconsOnly ? "justify-center" : ""
+                  }`}
+                  onClick={() => onNavigate(item.id)}
+                  title={item.label}
+                >
+                  <span className="text-lg">{item.icon}</span>
+                  {!iconsOnly && item.label}
+                </button>
+              ))}
+            </div>
+          </div>
         ))}
       </nav>
 

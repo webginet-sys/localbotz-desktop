@@ -76,6 +76,12 @@ Your prompts, files and outputs stay on your computer.
   output nodes on a simple canvas, run the graph, save/load it as JSON.
   High-risk tool nodes need explicit approval.
 - 📓 **Notebook** — local Markdown notes with search.
+- 🌐 **Files & Media Library** — **Spaces** collect a project's
+  documents, images, videos and podcasts (with its folder, memory scope,
+  skills and agents). Search and filter by space, preview documents,
+  play video/audio in the app, add large files by path, and generate a
+  podcast episode from a script with your own ElevenLabs/ai33 key —
+  the same key saved in Video Kit. Everything stays on your PC.
 - 🧠 **Agent Memory** — our own local-first memory system: agents
   remember facts, preferences, decisions, people, projects, tasks and
   lessons in a local SQLite store (FTS5 search, optional semantic
@@ -109,8 +115,50 @@ Your prompts, files and outputs stay on your computer.
 - 🔒 **Private by design** — local-first; cloud calls use *your* official
   provider API keys, entered inside the app. No account pooling, no proxies,
   no borrowed logins.
-- 🧑‍💼 **Office, coding & video workflows** — bots, routines, documents,
-  artifacts and a persistent job queue for longer work.
+- 🧑‍💼 **Office hub** — Goals tracking, Meeting Board (kanban), meetings
+  with agendas/notes/action items, tasks, sales reports with charts and
+  CSV export, email drafts/templates with your own SMTP/IMAP, and office
+  files — all linked to spaces, goals and clients.
+- 🧾 **Quotation & Invoice** — company profile (Webginet Enterprise
+  Private Limited), auto-numbered quotations with items/discount/tax,
+  one-click convert to invoice, payments and overdue tracking, print-ready
+  export, templates for general, CCTV/security BOQ, IT services and video
+  production, plus a reusable item catalog.
+- 🔔 **Reminders** — natural-language quick add, repeat/snooze, and
+  auto-reminders for meetings, task deadlines, invoice due dates,
+  quotation expiry and goal deadlines, with bell/toast notifications.
+- ✏️ **Design Drawings & AutoCAD** — drawing canvas with layers, grid,
+  dimensions and symbols (CCTV cameras with view cones, NVR, network,
+  floor-plan templates), PNG/SVG/print export, and DXF read/write that
+  opens in AutoCAD/LibreCAD/QCAD. DWG converts through an installed
+  LibreDWG/ODA converter when present — never fake files.
+- 📊 **Excel & Word** — open, edit and save .xlsx and .docx in the app:
+  sheets, formulas and formatting; headings, lists and tables; templates
+  for letters, proposals and minutes; agent summarize/clean/draft help
+  with approval; version backup on save.
+- 🔌 **Integrations, CRMs & Webhooks** — connect HubSpot, Zoho, Odoo,
+  ERPNext, Pipedrive and more with your own official API keys; sync
+  contacts, deals and tasks with Office/Sales. Signed webhooks out to
+  n8n/Make/Zapier or any URL, webhooks in turn website forms into
+  leads/tasks, plus a custom REST connector builder.
+- 📰 **Feed & Ideas** — a daily briefing from your goals, tasks,
+  meetings, sales and reminders plus RSS feeds you add; idea cards with
+  effort/impact/steps where **Run idea** creates the goal, tasks and
+  board cards for you.
+- 🔐 **Secure Credentials Store** — encrypted vault for site passwords
+  and API keys the agent may use, masked in the UI, per-credential
+  permission (allow / ask every time / never), reveal only after
+  re-auth, audit log without values.
+- 🛡️ **Permissions & Data Controls** — ask-for-some vs always-ask
+  defaults for actions and web access, per-connector/website/space/
+  scheduled-task/protocol controls, import/export your information,
+  retention settings and selective reset. Anonymous usage sharing is
+  off by default; your data stays on this computer.
+- 🧭 **Connectors catalog & Browser agent** — search Available/Connected
+  connectors (Gmail, Calendar, Drive, Instagram, WhatsApp Business,
+  Shopify, Stripe and more) with official OAuth/API-key connect flows,
+  and a browser task page with step log, pause/takeover and approval
+  before sign-in, submit, download, upload or payment.
 
 ## Screenshots
 
@@ -127,10 +175,21 @@ Until then, these are the screens in the app today:
 | **Team Chat** | 2–6 agents: parallel, review, relay, commander, broadcast compare |
 | **Canvas** | Node workflows: prompt/model/tool/video, run + save JSON |
 | **Notebook** | Local Markdown notes with search |
+| **Spaces / Documents / Images / Videos / Podcasts** | Files & Media Library: collections, previews, players, podcast generation |
 | **Memory** | Agent Memory: search, review queue, pin/archive/forget, stats |
 | **Skills** | Registry skills + design tools: install, enable, update, remove |
 | **Add from link** | Paste a link → review plain-language draft → install |
 | **Backup & Safety** | Encrypted backup export/import, emergency stop |
+| **Office** | Goals, Meeting Board, meetings, tasks, sales, email, files |
+| **Quotations / Invoices** | Items, tax, convert quote → invoice, payments, export |
+| **Reminders** | Quick add, repeat/snooze, auto-reminders, bell |
+| **Drawings** | Canvas, CCTV symbols/templates, DXF/DWG, export |
+| **Excel / Word** | Edit .xlsx/.docx, templates, agent help |
+| **Integrations** | CRMs, open tools, webhooks in/out, custom REST |
+| **Feed / Ideas** | Daily briefing, RSS, idea cards that run into goals |
+| **Connectors** | Available/Connected catalog, official connect flows |
+| **Browser** | Browser tasks, approvals, downloads to Library |
+| **Settings: Credentials / Permissions / Data** | Vault, ask/allow/deny, export/reset |
 | **Usage** | Token heatmap, speed, time-to-first-token |
 | **Sessions** | Chat with local or cloud models, tools and artifacts |
 

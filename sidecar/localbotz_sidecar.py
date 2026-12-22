@@ -110,6 +110,24 @@ class Sidecar:
         self._agent_memory = None  # agent_memory.MemoryStore (lazy)
         self._skills_manager = None  # skills_manager.SkillsManager (lazy)
         self._add_from_link = None  # add_from_link.AddFromLink (lazy)
+        self._file_library = None  # file_library.FileLibrary (lazy)
+        # Wired feature stores (lazy; see accessors below).
+        self._office_store = None
+        self._billing_store = None
+        self._reminders_store = None
+        self._drawings_store = None
+        self._integrations_store = None
+        self._feed_ideas_store = None
+        self._vault_store = None
+        self._permissions_store = None
+        self._data_controls_store = None
+        self._connectors_catalog_store = None
+        self._browser_agent_store = None
+        # Vault passphrase from a successful unlock, kept in memory
+        # only so an encrypted backup can be made with the same
+        # passphrase the UI promises ("you need your passphrase to
+        # open it"). Never persisted, cleared on lock/reset.
+        self._vault_passphrase = None
         self._init_db()
 
     def run_manager(self):
@@ -235,6 +253,186 @@ class Sidecar:
 
             self._add_from_link = AddFromLink(sidecar=self)
         return self._add_from_link
+
+    def file_library(self):
+        """Files & Media Library (lazy): Spaces, documents, images,
+        videos and podcasts under <data_dir>/library/, plus Video
+        Kit exports, artifacts and Notebook notes indexed in place.
+        Podcast generation reads elevenlabs-api-key / ai33-api-key
+        server-side via get_secret; keys are never returned."""
+        if self._file_library is None:
+            from file_library import FileLibrary
+
+            self._file_library = FileLibrary(self.data_dir, sidecar=self)
+        return self._file_library
+
+    # -- wired feature stores (office/billing/reminders/drawings/
+    #    integrations/feed-ideas/vault/permissions/data-controls/
+    #    connectors-catalog/browser-agent) -----------------------------
+    # Accessor names matter: connectors_catalog, browser_agent and
+    # data_controls look sibling stores up on the sidecar by name
+    # (integrations(), permissions(), permissions_store(),
+    # vault_store(), ...), so those exact names are provided and the
+    # same lazy instance is shared everywhere.
+    def _hub_chat_messages(self, messages):
+        """chat_fn(messages) -> hub reply dict, for modules that take
+        an injected chat function (browser_agent planning/summary)."""
+        import hub_client
+
+        return hub_client.chat_once(self, "hub-cheap", messages)
+
+    def _hub_chat_prompt(self, prompt):
+        """chat_fn(prompt) -> text or None, for office_docs agent
+        helpers. None (hub unreachable) lets the module's honest
+        offline fallback run instead of failing the request."""
+        try:
+            import hub_client
+
+            result = hub_client.chat_once(
+                self, "hub-cheap",
+                [{"role": "user", "content": str(prompt)}])
+            return str(result.get("text") or "").strip() or None
+        except Exception:
+            return None
+
+    def office_store(self):
+        if self._office_store is None:
+            from office import OfficeStore
+
+            self._office_store = OfficeStore(
+                self.data_dir, sidecar=self,
+                secret_getter=lambda name: self.get_secret(name))
+        return self._office_store
+
+    office = office_store
+
+    def billing_store(self):
+        if self._billing_store is None:
+            from billing import BillingStore
+
+            self._billing_store = BillingStore(
+                self.data_dir, sidecar=self)
+        return self._billing_store
+
+    billing = billing_store
+
+    def reminders_store(self):
+        if self._reminders_store is None:
+            from reminders import ReminderStore
+
+            self._reminders_store = ReminderStore(
+                self.data_dir, sidecar=self)
+        return self._reminders_store
+
+    reminders = reminders_store
+
+    def drawings_store(self):
+        if self._drawings_store is None:
+            from drawings import DrawingStore
+
+            self._drawings_store = DrawingStore(
+                self.data_dir, sidecar=self)
+        return self._drawings_store
+
+    drawings = drawings_store
+
+    def integrations(self):
+        if self._integrations_store is None:
+            from integrations import IntegrationStore
+
+            # Secret callbacks fall back to this sidecar's secret
+            # store inside IntegrationStore (get/store/delete/present).
+            self._integrations_store = IntegrationStore(
+                self.data_dir, sidecar=self)
+        return self._integrations_store
+
+    integration_store = integrations
+
+    def feed_ideas_store(self):
+        if self._feed_ideas_store is None:
+            from feed_ideas import FeedIdeasStore
+
+            self._feed_ideas_store = FeedIdeasStore(
+                self.data_dir, sidecar=self)
+        return self._feed_ideas_store
+
+    feed_ideas = feed_ideas_store
+
+    def vault_store(self):
+        if self._vault_store is None:
+            from credentials_vault import VaultStore
+
+            # Sidecar-secret-store mode: the random master key lives
+            # in the OS keychain / 0600 secret file; the user's
+            # passphrase is the admin re-auth passphrase.
+            self._vault_store = VaultStore(self.data_dir, sidecar=self)
+        return self._vault_store
+
+    vault = vault_store
+    credentials_vault = vault_store
+
+    def permissions(self):
+        if self._permissions_store is None:
+            from permissions import PermissionStore
+
+            self._permissions_store = PermissionStore(self.data_dir)
+        return self._permissions_store
+
+    permissions_store = permissions
+    permission_store = permissions
+
+    def data_controls_store(self):
+        if self._data_controls_store is None:
+            from data_controls import DataControls
+
+            self._data_controls_store = DataControls(
+                self.data_dir, sidecar=self)
+        return self._data_controls_store
+
+    data_controls = data_controls_store
+
+    def connectors_catalog_store(self):
+        if self._connectors_catalog_store is None:
+            from connectors_catalog import ConnectorsCatalogStore
+
+            # Share the one IntegrationStore / PermissionStore so a
+            # connection made here is the same record the
+            # Integrations and Permissions pages see.
+            self._connectors_catalog_store = ConnectorsCatalogStore(
+                self.data_dir, sidecar=self,
+                integration_store=self.integrations(),
+                permission_store=self.permissions())
+        return self._connectors_catalog_store
+
+    connectors_catalog = connectors_catalog_store
+
+    def browser_agent_store(self):
+        if self._browser_agent_store is None:
+            from browser_agent import BrowserAgent
+
+            self._browser_agent_store = BrowserAgent(
+                self.data_dir, sidecar=self,
+                chat_fn=self._hub_chat_messages)
+        return self._browser_agent_store
+
+    browser_agent = browser_agent_store
+
+    def reset_lazy_stores(self) -> None:
+        """Drop cached feature stores after a data reset deleted
+        their files, so the next request reopens fresh state."""
+        self._office_store = None
+        self._billing_store = None
+        self._reminders_store = None
+        self._drawings_store = None
+        self._integrations_store = None
+        self._feed_ideas_store = None
+        self._vault_store = None
+        self._permissions_store = None
+        self._data_controls_store = None
+        self._connectors_catalog_store = None
+        self._browser_agent_store = None
+        self._file_library = None
+        self._vault_passphrase = None
 
     # -- database ------------------------------------------------------
     def _connect(self) -> sqlite3.Connection:
@@ -991,6 +1189,3066 @@ def _version_newer(latest: str, current: str) -> bool:
     return parts(latest) > parts(current)
 
 
+
+# ---------------------------------------------------------------------------
+# Wired feature routes: office, billing, reminders, drawings, CAD,
+# office docs, integrations, feed & ideas, credentials vault,
+# permissions, data controls, connectors catalog, browser agent.
+#
+# The frontend clients in src/lib/*.ts define the contract; the backend
+# modules (office.py, billing.py, ...) define the storage semantics.
+# Where the two disagree, the adaptation lives here and is noted inline:
+# field renames, status vocabularies, wrapped list responses, and the
+# few client fields a module cannot store (kept in namespaced sidecar
+# settings so they survive a reload instead of silently vanishing).
+#
+# Dispatch helpers take (sidecar, method, path, query, body) and return
+# (status, payload_dict), or None for an unknown sub-route. Module
+# errors are mapped centrally in _wired_dispatch (ValueError -> 400,
+# not-found messages -> 404, billing/drawing .status honoured).
+# ---------------------------------------------------------------------------
+
+import base64 as _b64mod
+import copy as _copy
+import html as _htmlmod
+import tempfile as _tempfile
+from datetime import date as _date
+from datetime import datetime as _datetime
+
+
+class _RouteError(Exception):
+    """User-safe route failure with an HTTP status."""
+
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def _s(value):
+    return str(value).strip() if value is not None else ""
+
+
+def _body_id(body, *keys):
+    for key in keys or ("id",):
+        value = _s(body.get(key))
+        if value:
+            return value
+    return ""
+
+
+def _extra_get(sidecar, key, default=None):
+    value = sidecar.get_settings().get(key, default)
+    return _copy.deepcopy(value)
+
+
+def _extra_set(sidecar, key, value):
+    sidecar.put_settings({key: value})
+
+
+def _not_found_status(message):
+    text = str(message).lower()
+    return 404 if ("not found" in text or "no such" in text) else 400
+
+
+# -- office -----------------------------------------------------------------
+
+_SALE_TO_MODULE = {"pending": "quote", "invoiced": "sent",
+                   "confirmed": "won", "cancelled": "lost",
+                   "paid": "paid", "quote": "quote", "sent": "sent",
+                   "won": "won", "lost": "lost"}
+_SALE_TO_CLIENT = {"quote": "pending", "sent": "invoiced",
+                   "won": "confirmed", "lost": "cancelled",
+                   "paid": "paid"}
+
+
+def _goal_out(sidecar, goal):
+    out = dict(goal)
+    untracked = set(_extra_get(sidecar, "officeUntrackedGoalIds", []) or [])
+    status = out.get("status") or "tracking"
+    out["tracking"] = status == "tracking" and out.get("id") not in untracked
+    out["status"] = "active" if status == "tracking" else status
+    out.setdefault("description", "")
+    out["space"] = out.get("space_id", "")
+    for milestone in out.get("milestones") or []:
+        if isinstance(milestone, dict):
+            milestone.setdefault("due_date", milestone.get("due", ""))
+    return out
+
+
+def _goal_in(sidecar, body, goal_id=None):
+    data = dict(body)
+    data.pop("id", None)
+    # Client has description + status_note; the module stores only
+    # status_note, so fold the description in rather than dropping it.
+    description = _s(data.pop("description", ""))
+    if description:
+        note = _s(data.get("status_note"))
+        if not note:
+            data["status_note"] = description
+        elif description not in note:
+            data["status_note"] = f"{description}\n{note}"
+    if "space" in data and "space_id" not in data:
+        data["space_id"] = data.pop("space") or ""
+    else:
+        data.pop("space", None)
+    status = _s(data.get("status")).lower()
+    if status == "active":
+        data["status"] = "tracking"
+    elif not status:
+        data.pop("status", None)
+    tracking = data.pop("tracking", None)
+    if isinstance(data.get("milestones"), list):
+        milestones = []
+        for milestone in data["milestones"]:
+            if isinstance(milestone, dict):
+                milestone = dict(milestone)
+                if "due_date" in milestone and "due" not in milestone:
+                    milestone["due"] = milestone.pop("due_date") or ""
+                else:
+                    milestone.pop("due_date", None)
+            milestones.append(milestone)
+        data["milestones"] = milestones
+    return data, tracking
+
+
+def _goal_tracking_apply(sidecar, goal_id, tracking):
+    if tracking is None or not goal_id:
+        return
+    untracked = set(_extra_get(sidecar, "officeUntrackedGoalIds", []) or [])
+    if tracking:
+        untracked.discard(goal_id)
+    else:
+        untracked.add(goal_id)
+    _extra_set(sidecar, "officeUntrackedGoalIds", sorted(untracked))
+
+
+def _task_in(body):
+    data = dict(body)
+    data.pop("id", None)
+    task_type = _s(data.get("type")).lower()
+    if "type" in data:
+        data["type"] = task_type if task_type in (
+            "task", "meeting", "sales") else "task"
+    priority = _s(data.get("priority")).lower()
+    if "priority" in data:
+        # Client also offers "urgent"; the module caps at "high".
+        data["priority"] = "high" if priority == "urgent" else (
+            priority if priority in ("low", "normal", "high") else "normal")
+    for key in ("goal_id", "meeting_id", "file_id"):
+        if key in data and data[key] is None:
+            data[key] = ""
+    status = _s(data.get("status")).lower()
+    if status:
+        data["status"] = status
+    return data
+
+
+def _meeting_in(body):
+    data = dict(body)
+    data.pop("id", None)
+    starts = _s(data.pop("starts_at", "") or data.pop("start", ""))
+    if starts and "date" not in data:
+        # ISO / datetime-local -> module date + time.
+        data["date"] = starts[:10]
+        if len(starts) > 11 and "time" not in data:
+            data["time"] = starts[11:16]
+    # location / client / goal_id / ends_at have no module field; fold
+    # the useful bits into notes so they are not silently lost.
+    extras = []
+    for key, label in (("location", "Location"), ("client", "Client"),
+                       ("ends_at", "Ends")):
+        value = _s(data.pop(key, ""))
+        if value:
+            extras.append(f"{label}: {value}")
+    data.pop("goal_id", None)
+    if extras:
+        notes = _s(data.get("notes"))
+        addition = " · ".join(extras)
+        if addition not in notes:
+            data["notes"] = f"{notes}\n{addition}".strip()
+    if isinstance(data.get("action_items"), list):
+        items = []
+        for item in data["action_items"]:
+            if isinstance(item, dict):
+                item = dict(item)
+                if "due_date" in item and "due" not in item:
+                    item["due"] = item.pop("due_date") or ""
+                else:
+                    item.pop("due_date", None)
+            items.append(item)
+        data["action_items"] = items
+    if "space" in data and "space_id" not in data:
+        data["space_id"] = data.pop("space") or ""
+    else:
+        data.pop("space", None)
+    return data
+
+
+def _meeting_out(meeting):
+    out = dict(meeting)
+    if out.get("date"):
+        out["starts_at"] = out["date"] + (
+            f"T{out['time']}" if out.get("time") else "")
+    for item in out.get("action_items") or []:
+        if isinstance(item, dict):
+            item.setdefault("due_date", item.get("due", ""))
+    return out
+
+
+def _sale_in(body):
+    data = dict(body)
+    data.pop("id", None)
+    if "item" in data and "product" not in data:
+        data["product"] = data.pop("item") or ""
+    else:
+        data.pop("item", None)
+    status = _s(data.get("status")).lower()
+    if status:
+        data["status"] = _SALE_TO_MODULE.get(status, status)
+    return data
+
+
+def _sale_out(sale):
+    out = dict(sale)
+    out["status"] = _SALE_TO_CLIENT.get(out.get("status"), out.get("status"))
+    out.setdefault("item", out.get("product", ""))
+    return out
+
+
+def _email_settings_out(settings):
+    out = dict(settings)
+    out["smtp_user"] = out.get("smtp_username", "")
+    out["imap_user"] = out.get("imap_username", "")
+    out["smtp_from"] = out.get("from", "")
+    out["smtp_use_tls"] = out.get("use_tls", True)
+    out["imap_use_ssl"] = out.get("imap_use_tls", True)
+    out["configured"] = bool(out.get("smtp_configured"))
+    out["inbox_configured"] = bool(out.get("imap_configured"))
+    return out
+
+
+def _office_routes(sidecar, method, path, query, body):
+    store = sidecar.office_store()
+    if path == "/office/dashboard" and method == "GET":
+        dash = store.dashboard()
+        sales = dash.get("sales_this_month") or {}
+        breakdown = sales.get("currency_breakdown") or {}
+        dash["today_meetings"] = dash.get("meetings_today", [])
+        dash["today_tasks"] = dash.get("tasks_today", [])
+        dash["meetings_today"] = [_meeting_out(m)
+                                  for m in dash["today_meetings"]]
+        dash["today_meetings"] = dash["meetings_today"]
+        dash["goals"] = [_goal_out(sidecar, g)
+                         for g in dash.get("goals", [])]
+        dash["sales_this_month"] = {
+            **sales,
+            "total": round(float(sales.get("total_won") or 0)
+                           + float(sales.get("total_paid") or 0), 2),
+            "currency": next(iter(breakdown), ""),
+        }
+        counts = dict(dash.get("board_counts") or {})
+        counts["goals"] = len(store.list_goals())
+        counts["goals_tracking"] = dash.get("goals_tracking", 0)
+        counts["meetings_today"] = len(dash["meetings_today"])
+        counts["tasks_today"] = len(dash["today_tasks"])
+        counts["overdue_tasks"] = len(dash.get("overdue_tasks") or [])
+        dash["counts"] = counts
+        return 200, dash
+    if path == "/office/goals" and method == "GET":
+        status = _s(query.get("status")).lower()
+        goals = store.list_goals(
+            status="tracking" if status == "active" else (status or None),
+            category=query.get("category") or None,
+            q=query.get("q") or None)
+        return 200, {"goals": [_goal_out(sidecar, g) for g in goals]}
+    if path == "/office/goals" and method == "POST":
+        data, tracking = _goal_in(sidecar, body)
+        goal = store.create_goal(data)
+        _goal_tracking_apply(sidecar, goal.get("id"), tracking)
+        return 200, {"goal": _goal_out(sidecar, goal)}
+    if path == "/office/goals/update" and method == "POST":
+        goal_id = _body_id(body)
+        data, tracking = _goal_in(sidecar, body, goal_id)
+        goal = store.update_goal(goal_id, data) if data else \
+            store.get_goal(goal_id)
+        _goal_tracking_apply(sidecar, goal_id, tracking)
+        return 200, {"goal": _goal_out(sidecar, goal)}
+    if path == "/office/goals/delete" and method == "POST":
+        return 200, store.delete_goal(_body_id(body))
+    if path == "/office/goals/complete" and method == "POST":
+        return 200, {"goal": _goal_out(
+            sidecar, store.complete_goal(_body_id(body)))}
+    if path == "/office/goals/archive" and method == "POST":
+        return 200, {"goal": _goal_out(
+            sidecar, store.archive_goal(_body_id(body)))}
+    if path == "/office/goals/milestone" and method == "POST":
+        goal_id = _body_id(body, "goal_id", "id")
+        goal = store.add_milestone(goal_id, {
+            "title": body.get("title") or "",
+            "due": body.get("due_date") or body.get("due") or ""})
+        return 200, {"goal": _goal_out(sidecar, goal)}
+    if path == "/office/goals/milestone-toggle" and method == "POST":
+        goal_id = _body_id(body, "goal_id", "id")
+        goal = store.toggle_milestone(
+            goal_id, _body_id(body, "milestone_id"),
+            done=body.get("done") if isinstance(body.get("done"), bool)
+            else None)
+        return 200, {"goal": _goal_out(sidecar, goal)}
+    if path == "/office/goals/plan" and method == "POST":
+        # The module plans from the goal itself; the client's free
+        # prompt has no module parameter and is not silently used.
+        goal = store.agent_plan(_body_id(body, "goal_id", "id"))
+        return 200, {"plan": goal.get("plan", ""),
+                     "milestones": goal.get("milestones", []),
+                     "goal": _goal_out(sidecar, goal)}
+    if path == "/office/board" and method == "GET":
+        return 200, store.board()
+    if path == "/office/tasks" and method == "GET":
+        return 200, {"tasks": store.list_tasks(
+            status=query.get("status") or None,
+            q=query.get("q") or None,
+            goal_id=query.get("goal_id") or None,
+            meeting_id=query.get("meeting_id") or None)}
+    if path == "/office/tasks" and method == "POST":
+        return 200, {"task": store.create_task(_task_in(body))}
+    if path == "/office/tasks/update" and method == "POST":
+        return 200, {"task": store.update_task(
+            _body_id(body), _task_in(body))}
+    if path == "/office/tasks/move" and method == "POST":
+        status = _s(body.get("status") or body.get("column"))
+        return 200, {"task": store.move_task(_body_id(body), status)}
+    if path == "/office/tasks/delete" and method == "POST":
+        return 200, store.delete_task(_body_id(body))
+    if path == "/office/meetings" and method == "GET":
+        return 200, {"meetings": [_meeting_out(m) for m in
+                                  store.list_meetings(
+                                      date=query.get("date") or None,
+                                      q=query.get("q") or None)]}
+    if path == "/office/meetings" and method == "POST":
+        return 200, {"meeting": _meeting_out(
+            store.create_meeting(_meeting_in(body)))}
+    if path == "/office/meetings/update" and method == "POST":
+        return 200, {"meeting": _meeting_out(store.update_meeting(
+            _body_id(body), _meeting_in(body)))}
+    if path == "/office/meetings/delete" and method == "POST":
+        return 200, store.delete_meeting(_body_id(body))
+    if path == "/office/meetings/action-task" and method == "POST":
+        meeting_id = _body_id(body, "meeting_id", "id")
+        action_id = _body_id(body, "action_id")
+        if not action_id:
+            text = _s(body.get("text") or body.get("title"))
+            if not text:
+                raise _RouteError(
+                    "Choose an action item, or give the task a title.")
+            meeting = store.add_action_item(meeting_id, {
+                "text": text, "assignee": body.get("assignee") or "",
+                "due": body.get("due_date") or body.get("due") or ""})
+            action_id = (meeting.get("action_items") or [{}])[-1].get("id", "")
+        result = store.action_to_task(meeting_id, action_id)
+        if isinstance(result, dict) and "meeting" in result:
+            result = {**result,
+                      "meeting": _meeting_out(result["meeting"])}
+        return 200, result if isinstance(result, dict) else {"task": result}
+    if path == "/office/meetings/minutes" and method == "GET":
+        return 200, {"markdown": store.minutes_markdown(query.get("id", "")),
+                     "filename": "meeting-minutes.md"}
+    if path == "/office/sales" and method == "GET":
+        status = _s(query.get("status")).lower()
+        sales = store.list_sales(
+            month=query.get("month") or None,
+            status=_SALE_TO_MODULE.get(status) if status else None,
+            q=query.get("q") or None)
+        return 200, {"sales": [_sale_out(s) for s in sales]}
+    if path == "/office/sales" and method == "POST":
+        return 200, {"sale": _sale_out(store.create_sale(_sale_in(body)))}
+    if path == "/office/sales/update" and method == "POST":
+        return 200, {"sale": _sale_out(store.update_sale(
+            _body_id(body), _sale_in(body)))}
+    if path == "/office/sales/delete" and method == "POST":
+        return 200, store.delete_sale(_body_id(body))
+    if path == "/office/sales/report" and method == "GET":
+        month = query.get("month") or None
+        report = store.sales_report(month)
+        if isinstance(report.get("by_status"), dict):
+            report["by_status"] = {
+                _SALE_TO_CLIENT.get(k, k): v
+                for k, v in report["by_status"].items()}
+        report["entries"] = [_sale_out(s)
+                             for s in store.list_sales(month=month)]
+        return 200, report
+    if path == "/office/sales/csv" and method == "GET":
+        return 200, {"csv": store.sales_csv_export(
+            query.get("month") or None), "filename": "sales.csv"}
+    if path == "/office/email/drafts" and method == "GET":
+        return 200, {"drafts": store.list_drafts(
+            status=query.get("status") or None, q=query.get("q") or None)}
+    if path == "/office/email/drafts" and method == "POST":
+        data = {k: body.get(k) for k in ("to", "subject", "body",
+                                         "template_id", "status")
+                if k in body}
+        return 200, {"draft": store.create_draft(data)}
+    if path == "/office/email/drafts/update" and method == "POST":
+        data = {k: body.get(k) for k in ("to", "subject", "body",
+                                         "template_id", "status")
+                if k in body}
+        return 200, {"draft": store.update_draft(_body_id(body), data)}
+    if path == "/office/email/drafts/delete" and method == "POST":
+        return 200, store.delete_draft(_body_id(body))
+    if path == "/office/email/drafts/send" and method == "POST":
+        return 200, {"draft": store.send_draft(_body_id(body)),
+                     "message": "Email sent."}
+    if path == "/office/email/drafts/ai" and method == "POST":
+        draft_id = _body_id(body, "draft_id", "id")
+        generated = store.ai_draft(
+            _s(body.get("prompt")), template=body.get("template"),
+            values=body.get("values") if isinstance(
+                body.get("values"), dict) else None,
+            to=_s(body.get("to")), save=not draft_id)
+        if draft_id:
+            generated = store.update_draft(draft_id, {
+                "subject": generated.get("subject", ""),
+                "body": generated.get("body", "")})
+        return 200, {"draft": generated}
+    if path == "/office/email/templates" and method == "GET":
+        return 200, {"templates": store.list_templates()}
+    if path == "/office/email/templates/update" and method == "POST":
+        data = {k: body.get(k) for k in ("name", "subject", "body")
+                if k in body}
+        return 200, {"template": store.update_template(
+            _body_id(body, "id", "template_id"), data)}
+    if path == "/office/email/eml" and method == "GET":
+        return 200, {"eml": store.export_eml(query.get("id", "")),
+                     "filename": "email.eml"}
+    if path == "/office/email/settings" and method == "GET":
+        return 200, {"settings": _email_settings_out(store.get_settings())}
+    if path == "/office/email/settings" and method == "POST":
+        data = dict(body)
+        # Passwords are write-only and belong in the secret store,
+        # never in office settings (the module rejects them there).
+        for field, secret_name in (
+                ("smtp_password", "office-smtp-password"),
+                ("imap_password", "office-imap-password")):
+            value = data.pop(field, "")
+            if _s(value):
+                sidecar.store_secret(secret_name, str(value))
+        for client_key, module_key in (
+                ("smtp_user", "smtp_username"),
+                ("imap_user", "imap_username"),
+                ("smtp_from", "from"), ("smtp_use_tls", "use_tls"),
+                ("imap_use_ssl", "imap_use_tls")):
+            if client_key in data and module_key not in data:
+                data[module_key] = data.pop(client_key)
+            else:
+                data.pop(client_key, None)
+        for derived in ("configured", "inbox_configured",
+                        "smtp_password_set", "imap_password_set",
+                        "smtp_configured", "imap_configured",
+                        "from_address"):
+            data.pop(derived, None)
+        return 200, {"settings": _email_settings_out(
+            store.update_settings(data))}
+    if path == "/office/email/test" and method == "POST":
+        kind = _s(body.get("kind")).lower()
+        settings = store.get_settings()
+        kinds = [kind] if kind in ("smtp", "imap") else [
+            k for k, flag in (("smtp", "smtp_configured"),
+                              ("imap", "imap_configured"))
+            if settings.get(flag)]
+        if not kinds:
+            raise _RouteError(
+                "Set up SMTP or IMAP in email settings first, "
+                "then test the connection.")
+        results = [store.test_connection(k) for k in kinds]
+        messages = [_s(r.get("message")) for r in results
+                    if isinstance(r, dict) and _s(r.get("message"))]
+        return 200, {"ok": all(r.get("ok", True) for r in results
+                               if isinstance(r, dict)),
+                     "results": results,
+                     "message": " ".join(messages)
+                     or "Connection works."}
+    if path == "/office/email/inbox" and method == "GET":
+        try:
+            limit = int(query.get("limit") or 20)
+        except ValueError:
+            limit = 20
+        return 200, {"messages": store.inbox_list(limit=limit)}
+    if path == "/office/files" and method == "GET":
+        result = store.office_files(query.get("space_id") or None)
+        result.setdefault("files", result.get("items", []))
+        return 200, result
+    return None
+
+
+# -- billing ----------------------------------------------------------------
+
+_COMPANY_EXTRA_KEYS = (
+    "legal_name", "city", "country", "registration_no", "bank_name",
+    "bank_account_name", "bank_account_number", "bank_iban",
+    "bank_swift", "bank_branch", "default_discount_percent",
+    "default_notes", "quotation_prefix", "invoice_prefix",
+    "invoice_due_days", "logo_filename")
+
+
+def _company_out(sidecar, company):
+    out = dict(company)
+    extras = _extra_get(sidecar, "billingCompanyExtras", {}) or {}
+    for key in _COMPANY_EXTRA_KEYS:
+        out.setdefault(key, extras.get(key, ""))
+    out["logo_url"] = out.get("logo_data_uri", "")
+    out["default_tax_rate"] = out.get("tax_rate", 0)
+    out["default_terms"] = out.get("terms", "")
+    out["quotation_validity_days"] = out.get("validity_days", 30)
+    return out
+
+
+def _document_in(body):
+    data = dict(body)
+    data.pop("id", None)
+    # Flat client fields -> the module's nested client object.
+    flat = {"client_name": "name", "client_company": "company",
+            "client_email": "email", "client_phone": "phone",
+            "client_address": "address", "client_contact": "contact"}
+    client = data.get("client")
+    nested = dict(client) if isinstance(client, dict) else {}
+    if isinstance(client, str) and client.strip():
+        nested.setdefault("name", client.strip())
+    for flat_key, nested_key in flat.items():
+        value = data.pop(flat_key, None)
+        if value not in (None, "") and not nested.get(nested_key):
+            nested[nested_key] = value
+    if nested:
+        data["client"] = nested
+    if isinstance(data.get("items"), list):
+        items = []
+        for item in data["items"]:
+            if isinstance(item, dict):
+                item = dict(item)
+                if "quantity" in item and "qty" not in item:
+                    item["qty"] = item.pop("quantity")
+                else:
+                    item.pop("quantity", None)
+            items.append(item)
+        data["items"] = items
+    if "document_id" in data and "document_ids" not in data:
+        single = data.pop("document_id")
+        data["document_ids"] = [single] if single else []
+    else:
+        data.pop("document_id", None)
+    return data
+
+
+def _quotation_out(quote):
+    out = dict(quote)
+    if out.get("status") == "accepted" and out.get("invoice_ids"):
+        out["status"] = "converted"
+    return out
+
+
+def _invoice_out(invoice):
+    out = dict(invoice)
+    if out.get("status") == "partial":
+        out["status"] = "partially_paid"
+    return out
+
+
+def _billing_routes(sidecar, method, path, query, body):
+    store = sidecar.billing_store()
+    base = "/office/billing"
+    if path == f"{base}/company" and method == "GET":
+        return 200, {"company": _company_out(
+            sidecar, store.get_company()["company"])}
+    if path == f"{base}/company" and method == "POST":
+        data = dict(body)
+        extras = _extra_get(sidecar, "billingCompanyExtras", {}) or {}
+        for key in _COMPANY_EXTRA_KEYS:
+            if key in data:
+                extras[key] = data.pop(key)
+        _extra_set(sidecar, "billingCompanyExtras", extras)
+        if "default_tax_rate" in data and "tax_rate" not in data:
+            data["tax_rate"] = data.pop("default_tax_rate")
+        else:
+            data.pop("default_tax_rate", None)
+        if "default_terms" in data and "terms" not in data:
+            data["terms"] = data.pop("default_terms")
+        else:
+            data.pop("default_terms", None)
+        if "quotation_validity_days" in data \
+                and "validity_days" not in data:
+            data["validity_days"] = data.pop("quotation_validity_days")
+        else:
+            data.pop("quotation_validity_days", None)
+        if not _s(data.get("bank_details")):
+            bank_lines = [f"{label}: {extras[key]}" for key, label in (
+                ("bank_name", "Bank"),
+                ("bank_account_name", "Account name"),
+                ("bank_account_number", "Account number"),
+                ("bank_iban", "IBAN"), ("bank_swift", "SWIFT"),
+                ("bank_branch", "Branch")) if _s(extras.get(key))]
+            if bank_lines:
+                data["bank_details"] = "\n".join(bank_lines)
+        data.pop("logo_url", None)
+        data.pop("logo_data_uri", None)
+        data.pop("has_logo", None)
+        data.pop("logo_path", None)
+        return 200, {"company": _company_out(
+            sidecar, store.update_company(data)["company"])}
+    if path == f"{base}/company/logo" and method == "POST":
+        result = store.set_logo(body.get("filename"),
+                                body.get("content_base64"))
+        if isinstance(result.get("company"), dict):
+            result = {**result, "company": _company_out(
+                sidecar, result["company"])}
+        return 200, result
+    if path == f"{base}/quotations" and method == "GET":
+        status = _s(query.get("status")).lower()
+        result = store.list_quotations(
+            status="accepted" if status == "converted" else status,
+            q=query.get("q", ""))
+        quotes = [_quotation_out(q) for q in result.get("quotations", [])]
+        if status == "converted":
+            quotes = [q for q in quotes if q["status"] == "converted"]
+        return 200, {"quotations": quotes}
+    if path == f"{base}/quotations" and method == "POST":
+        data = _document_in(body)
+        if _s(data.get("status")).lower() == "converted":
+            data["status"] = "accepted"
+        return 200, {"quotation": _quotation_out(
+            store.create_quotation(data).get("quotation", {}))}
+    if path == f"{base}/quotations/update" and method == "POST":
+        data = _document_in(body)
+        if _s(data.get("status")).lower() == "converted":
+            data["status"] = "accepted"
+        return 200, {"quotation": _quotation_out(store.update_quotation(
+            _body_id(body), data).get("quotation", {}))}
+    if path == f"{base}/quotations/duplicate" and method == "POST":
+        return 200, {"quotation": _quotation_out(store.duplicate_quotation(
+            _body_id(body)).get("quotation", {}))}
+    if path == f"{base}/quotations/delete" and method == "POST":
+        return 200, store.delete_quotation(_body_id(body))
+    if path == f"{base}/quotations/templates" and method == "GET":
+        return 200, store.list_templates()
+    if path == f"{base}/quotations/from-template" and method == "POST":
+        result = store.create_from_template(
+            _body_id(body, "template_id", "id"),
+            _document_in(body) if len(body) > 1 else None)
+        if isinstance(result.get("quotation"), dict):
+            result = {**result,
+                      "quotation": _quotation_out(result["quotation"])}
+        return 200, result
+    if path == f"{base}/invoices" and method == "GET":
+        status = _s(query.get("status")).lower()
+        if status in ("draft", "sent", "cancelled"):
+            # The module computes invoice status from payments/due
+            # date; these client-only states never occur in storage.
+            return 200, {"invoices": []}
+        result = store.list_invoices(
+            status="partial" if status == "partially_paid" else status,
+            q=query.get("q", ""))
+        return 200, {"invoices": [_invoice_out(i)
+                                  for i in result.get("invoices", [])]}
+    if path == f"{base}/invoices" and method == "POST":
+        data = _document_in(body)
+        data.pop("status", None)  # computed by the module
+        return 200, {"invoice": _invoice_out(
+            store.create_invoice(data).get("invoice", {}))}
+    if path == f"{base}/invoices/update" and method == "POST":
+        data = _document_in(body)
+        data.pop("status", None)
+        return 200, {"invoice": _invoice_out(store.update_invoice(
+            _body_id(body), data).get("invoice", {}))}
+    if path == f"{base}/invoices/delete" and method == "POST":
+        return 200, store.delete_invoice(_body_id(body))
+    if path == f"{base}/invoices/convert" and method == "POST":
+        result = store.convert_quotation(
+            _body_id(body, "quotation_id", "id"),
+            _document_in(body) if len(body) > 1 else None)
+        if isinstance(result.get("invoice"), dict):
+            result = {**result, "invoice": _invoice_out(result["invoice"])}
+        return 200, result
+    if path == f"{base}/invoices/payment" and method == "POST":
+        payment = {k: body.get(k) for k in
+                   ("date", "amount", "method", "note") if k in body}
+        return 200, {"invoice": _invoice_out(store.add_payment(
+            _body_id(body, "id", "invoice_id"), payment).get("invoice", {}))}
+    if path == f"{base}/catalog" and method == "GET":
+        return 200, store.list_catalog(
+            category=query.get("category", ""), q=query.get("q", ""))
+    if path == f"{base}/catalog" and method == "POST":
+        data = {k: body.get(k) for k in
+                ("name", "description", "unit", "unit_price", "category")
+                if k in body}
+        return 200, store.create_catalog_item(data)
+    if path == f"{base}/catalog/update" and method == "POST":
+        data = {k: body.get(k) for k in
+                ("name", "description", "unit", "unit_price", "category")
+                if k in body}
+        return 200, store.update_catalog_item(_body_id(body), data)
+    if path == f"{base}/catalog/delete" and method == "POST":
+        return 200, store.delete_catalog_item(_body_id(body))
+    if path == f"{base}/export" and method == "GET":
+        kind = _s(query.get("kind")).lower() or "quotation"
+        ident = query.get("id", "")
+        fmt = _s(query.get("format")).lower() or "html"
+        try:
+            doc = (store.get_quotation(ident) if kind == "quotation"
+                   else store.get_invoice(ident))
+            number = _s((doc.get(kind) or doc).get("number"))
+        except Exception:
+            number = ""
+        filename = f"{number or kind}.{fmt}"
+        if fmt == "pdf":
+            result = store.export_pdf(kind, ident)
+            data = result.get("data")
+            return 200, {
+                "filename": result.get("filename") or filename,
+                "content": _b64mod.b64encode(data).decode()
+                if data else "",
+                "content_type": result.get("content_type")
+                or "application/pdf",
+                "error": "" if data else _s(result.get("note"))
+                or "PDF export is not available; use HTML and print.",
+            }
+        if fmt == "csv":
+            return 200, {"filename": filename,
+                         "content": store.export_csv(kind, ident),
+                         "content_type": "text/csv", "error": ""}
+        if fmt == "html":
+            return 200, {"filename": filename,
+                         "content": store.export_html(kind, ident),
+                         "content_type": "text/html", "error": ""}
+        raise _RouteError("Export format must be html, csv or pdf.")
+    if path == f"{base}/save-document" and method == "POST":
+        result = store.save_to_documents(
+            _s(body.get("kind")).lower() or "quotation",
+            _body_id(body))
+        result.setdefault(
+            "message",
+            f"Saved {result.get('filename') or 'document'} "
+            "to your documents.")
+        return 200, result
+    if path == f"{base}/dashboard" and method == "GET":
+        dash = store.dashboard()
+        quotes = (dash.get("quotations") or {}).get("by_status") or {}
+        invoices = (dash.get("invoices") or {}).get("by_status") or {}
+        money = (dash.get("invoices") or {}).get("by_currency") or {}
+
+        def bucket(table, key):
+            entry = table.get(key) or {}
+            return entry.get("count", 0), entry.get("value", 0)
+
+        sent_c, sent_v = bucket(quotes, "sent")
+        acc_c, acc_v = bucket(quotes, "accepted")
+        draft_c, _ = bucket(quotes, "draft")
+        unpaid_c, unpaid_v = bucket(invoices, "unpaid")
+        partial_c, partial_v = bucket(invoices, "partial")
+        overdue_c, overdue_v = bucket(invoices, "overdue")
+        company = store.get_company()["company"]
+        return 200, {
+            **dash,
+            "quotes_sent_count": sent_c, "quotes_sent_value": sent_v,
+            "quotes_accepted_count": acc_c,
+            "quotes_accepted_value": acc_v,
+            "quotes_draft_count": draft_c,
+            "unpaid_count": unpaid_c + partial_c,
+            "unpaid_value": round(unpaid_v + partial_v, 2),
+            "overdue_count": overdue_c, "overdue_value": overdue_v,
+            "paid_value": round(sum(
+                float(v.get("paid") or 0) for v in money.values()
+                if isinstance(v, dict)), 2),
+            "currency": company.get("currency")
+            or next(iter(money), ""),
+        }
+    return None
+
+
+# -- reminders --------------------------------------------------------------
+
+def _reminder_in(body):
+    data = dict(body)
+    data.pop("id", None)
+    data.pop("due_at", None)
+    repeat = _s(data.get("repeat")).lower()
+    if repeat and repeat not in ("none", "daily", "weekly", "monthly"):
+        raise _RouteError(
+            f"Repeat '{repeat}' is not supported yet; use none, "
+            "daily, weekly or monthly.")
+    linked = _s(data.get("linked_type")).lower()
+    if linked and linked not in ("goal", "task", "meeting", "invoice",
+                                  "quotation", "client"):
+        # sale/file/other have no module link type; keep the id.
+        data["linked_type"] = ""
+    if "note" not in data and "description" in data:
+        data["note"] = data.pop("description")
+    else:
+        data.pop("description", None)
+    return data
+
+
+def _reminders_routes(sidecar, method, path, query, body):
+    store = sidecar.reminders_store()
+    base = "/office/reminders"
+    if path == base and method == "GET":
+        wanted = _s(query.get("filter")).lower() or "all"
+        if wanted == "today":
+            rows = store.today()
+        elif wanted == "overdue":
+            rows = store.overdue()
+        elif wanted == "done":
+            rows = store.list_reminders(status="done")
+        elif wanted == "upcoming":
+            today = _date.today().isoformat()
+            rows = [r for r in store.list_reminders(status="pending")
+                    if str(r.get("remind_at") or "")[:10] > today]
+        elif wanted == "all":
+            rows = store.list_reminders()
+        else:
+            raise _RouteError(
+                "Filter must be today, overdue, upcoming, done or all.")
+        return 200, {"reminders": rows,
+                     "badge_count": store.badge_count()}
+    if path == base and method == "POST":
+        return 200, {"reminder": store.create(_reminder_in(body))}
+    if path == f"{base}/update" and method == "POST":
+        return 200, {"reminder": store.update(
+            _body_id(body), _reminder_in(body))}
+    if path == f"{base}/delete" and method == "POST":
+        reminder_id = _body_id(body)
+        if not store.delete(reminder_id):
+            raise _RouteError("Reminder not found.", status=404)
+        return 200, {"deleted": True, "id": reminder_id}
+    if path == f"{base}/done" and method == "POST":
+        reminder_id = _body_id(body)
+        done = body.get("done", True)
+        reminder = store.done(reminder_id) if done \
+            else store.reopen(reminder_id)
+        return 200, {"reminder": reminder}
+    if path == f"{base}/snooze" and method == "POST":
+        return 200, {"reminder": store.snooze(
+            _body_id(body), minutes=body.get("minutes"),
+            preset=_s(body.get("preset")) or None)}
+    if path == f"{base}/quick-add" and method == "POST":
+        return 200, {"reminder": store.quick_add(
+            _s(body.get("text") or body.get("title")))}
+    if path == f"{base}/due" and method == "GET":
+        return 200, {"reminders": store.due(),
+                     "badge_count": store.badge_count()}
+    if path == f"{base}/settings" and method == "GET":
+        return 200, {"settings": store.get_settings()}
+    if path == f"{base}/settings" and method == "POST":
+        return 200, {"settings": store.update_settings(body)}
+    if path == f"{base}/sync-auto" and method == "POST":
+        office = sidecar.office_store()
+        billing = sidecar.billing_store()
+        sources = {
+            "meetings": office.list_meetings(),
+            "tasks": office.list_tasks(),
+            "goals": office.list_goals(),
+            "invoices": billing.list_invoices().get("invoices", []),
+            "quotations": billing.list_quotations().get("quotations", []),
+        }
+        result = store.sync_auto(sources)
+        result["message"] = (
+            f"Auto reminders synced: {result.get('created', 0)} new, "
+            f"{result.get('updated', 0)} updated, "
+            f"{result.get('removed', 0)} removed.")
+        return 200, result
+    return None
+
+
+
+# -- drawings + CAD ---------------------------------------------------------
+
+def _cad_shape_out(shape):
+    out = dict(shape)
+    points = out.get("points") or []
+    if out.get("type") in ("line", "dimension") and len(points) >= 2:
+        first, last = points[0], points[-1]
+        if isinstance(first, (list, tuple)) and len(first) >= 2:
+            out.setdefault("x", first[0])
+            out.setdefault("y", first[1])
+        if isinstance(last, (list, tuple)) and len(last) >= 2:
+            out["x2"], out["y2"] = last[0], last[1]
+    return out
+
+
+def _cad_shape_in(shape):
+    out = dict(shape)
+    if "layerId" in out and "layer_id" not in out:
+        out["layer_id"] = out.pop("layerId")
+    if "stroke" in out and "color" not in out:
+        out["color"] = out.pop("stroke")
+    if out.get("type") in ("line", "dimension") \
+            and out.get("x2") is not None and out.get("y2") is not None:
+        x, y = out.get("x") or 0, out.get("y") or 0
+        out["points"] = [[x, y], [out["x2"], out["y2"]]]
+        out["w"] = out["x2"] - x
+        out["h"] = out["y2"] - y
+    return out
+
+
+def _drawings_routes(sidecar, method, path, query, body):
+    base = "/library/drawings"
+    if path == f"{base}/cad" or path.startswith(f"{base}/cad/"):
+        import cad as cad_mod
+
+        if path == f"{base}/cad" and method == "GET":
+            return 200, cad_mod.detect_converters()
+        if path == f"{base}/cad/import" and method == "POST":
+            result = cad_mod.import_cad(
+                _s(body.get("filename")),
+                content_base64=body.get("content_base64"))
+            if isinstance(result.get("shapes"), list):
+                result = {**result, "shapes": [
+                    _cad_shape_out(s) if isinstance(s, dict) else s
+                    for s in result["shapes"]]}
+            return 200, result
+        if path == f"{base}/cad/export" and method == "POST":
+            shapes = [_cad_shape_in(s) if isinstance(s, dict) else s
+                      for s in (body.get("shapes") or [])]
+            return 200, cad_mod.export_cad(
+                shapes, format=_s(body.get("format")).lower() or "dxf",
+                layers=body.get("layers"),
+                title=_s(body.get("title")) or "LocalBotz Drawing")
+        return None
+    store = sidecar.drawings_store()
+    if path == base and method == "GET":
+        if query.get("id"):
+            return 200, {"drawing": store.get_drawing(query["id"])}
+        return 200, {"drawings": store.list_drawings(
+            q=query.get("q") or None,
+            template=query.get("template") or None,
+            space_id=query.get("space_id") or None,
+            quotation_id=query.get("quotation_id") or None,
+            project=query.get("project") or None,
+            goal_id=query.get("goal_id") or None)}
+    if path == base and method == "POST":
+        return 200, {"drawing": store.create_drawing(body)}
+    if path == f"{base}/update" and method == "POST":
+        data = dict(body)
+        drawing_id = _body_id(data)
+        data.pop("id", None)
+        return 200, {"drawing": store.update_drawing(drawing_id, data)}
+    if path == f"{base}/delete" and method == "POST":
+        return 200, store.delete_drawing(_body_id(body))
+    if path == f"{base}/templates" and method == "GET":
+        return 200, {"templates": store.templates()}
+    if path == f"{base}/symbols" and method == "GET":
+        return 200, {"symbols": store.symbols()}
+    if path == f"{base}/export-svg" and method == "GET":
+        return 200, {"svg": store.export_svg(query.get("id", ""))}
+    if path == f"{base}/cctv-summary" and method == "GET":
+        return 200, store.cctv_summary(query.get("id", ""))
+    if path == f"{base}/ai-layout" and method == "POST":
+        template = _s(body.get("template"))
+        result = store.ai_layout(
+            _s(body.get("description") or body.get("prompt")),
+            template=None if template in ("", "blank") else template,
+            title=_s(body.get("title")) or None)
+        return 200, {"drawing": result}
+    if path == f"{base}/explain" and method == "POST":
+        return 200, store.explain(_body_id(body))
+    if path == f"{base}/save-to-library" and method == "POST":
+        result = store.save_to_library(_body_id(body))
+        result.setdefault("message", "Drawing saved to your library.")
+        return 200, result
+    if path == f"{base}/add-to-quotation" and method == "POST":
+        # No module method: compose it from the CCTV summary items +
+        # billing's partial-merge quotation update.
+        drawing_id = _body_id(body)
+        quotation_id = _body_id(body, "quotation_id")
+        if not quotation_id:
+            raise _RouteError("Choose a quotation first.")
+        summary = store.cctv_summary(drawing_id)
+        new_items = [{
+            "description": item.get("description", ""),
+            "qty": item.get("qty", 1),
+            "unit": item.get("unit", ""),
+            "unit_price": item.get("unit_price", 0),
+            "discount_percent": item.get("discount_percent", 0),
+        } for item in summary.get("quotation_items") or []]
+        if not new_items:
+            raise _RouteError(
+                "This drawing has no camera items to add yet. "
+                "Place cameras/NVR/switch symbols first.")
+        billing = sidecar.billing_store()
+        existing = billing.get_quotation(quotation_id)
+        quote = existing.get("quotation") or existing
+        result = billing.update_quotation(quotation_id, {
+            "items": list(quote.get("items") or []) + new_items})
+        updated = result.get("quotation") or result
+        return 200, {
+            "ok": True,
+            "message": f"Added {len(new_items)} item(s) from the "
+                       "drawing to the quotation. Prices are 0 — "
+                       "set them in Billing.",
+            "items_added": len(new_items),
+            "quotation": _quotation_out(updated),
+        }
+    if path.startswith(f"{base}/") and method == "GET":
+        # Client fallback: GET /library/drawings/<id>
+        return 200, {"drawing": store.get_drawing(path[len(base) + 1:])}
+    return None
+
+
+# -- office docs ------------------------------------------------------------
+
+_DOC_KINDS = {"xlsx": "xlsx", "docx": "docx", "csv": "csv"}
+
+
+def _doc_kind_from_filename(filename):
+    ext = _s(filename).rsplit(".", 1)[-1].lower() \
+        if "." in _s(filename) else ""
+    return _DOC_KINDS.get(ext)
+
+
+def _sheets_in(sheets):
+    """Client sheets -> module workbook sheets (formula '=' stripped)."""
+    out = []
+    for sheet in sheets or []:
+        if not isinstance(sheet, dict):
+            continue
+        rows = []
+        for row in sheet.get("rows") or []:
+            cells = []
+            for cell in row or []:
+                if isinstance(cell, dict):
+                    cell = dict(cell)
+                    formula = cell.get("formula")
+                    if isinstance(formula, str) \
+                            and formula.startswith("="):
+                        cell["formula"] = formula[1:]
+                    cells.append(cell)
+                else:
+                    cells.append(cell)
+            rows.append(cells)
+        out.append({"name": _s(sheet.get("name")) or "Sheet",
+                    "rows": rows})
+    return out or [{"name": "Sheet", "rows": []}]
+
+
+def _plain_cell(cell):
+    if isinstance(cell, dict):
+        value = cell.get("value")
+        return "" if value is None else value
+    return "" if cell is None else cell
+
+
+def _blocks_to_client(document):
+    blocks = []
+    pending_list = None
+
+    def flush_list():
+        nonlocal pending_list
+        if pending_list is not None:
+            blocks.append(pending_list)
+            pending_list = None
+
+    for block in (document or {}).get("blocks") or []:
+        if not isinstance(block, dict):
+            continue
+        if block.get("type") == "table":
+            flush_list()
+            rows = []
+            for row in block.get("rows") or []:
+                rows.append([
+                    _s(cell.get("text")) if isinstance(cell, dict)
+                    else _s(cell) for cell in row or []])
+            blocks.append({"type": "table", "rows": rows, "text": ""})
+            continue
+        text = _s(block.get("text"))
+        runs = [{"text": _s(r.get("text")),
+                 "bold": bool(r.get("bold")),
+                 "italic": bool(r.get("italic"))}
+                for r in block.get("runs") or [] if isinstance(r, dict)]
+        listing = block.get("list")
+        if isinstance(listing, dict) and listing.get("kind"):
+            ordered = listing.get("kind") == "number"
+            if pending_list is None \
+                    or pending_list["ordered"] != ordered:
+                flush_list()
+                pending_list = {"type": "list", "items": [],
+                                "ordered": ordered, "text": ""}
+            pending_list["items"].append(text)
+            continue
+        flush_list()
+        level = block.get("heading_level")
+        style = _s(block.get("style")).lower()
+        if level in (1, 2, 3):
+            kind = f"heading{level}"
+        elif style.startswith("heading"):
+            digit = style[-1:] if style[-1:].isdigit() else "1"
+            kind = f"heading{min(3, max(1, int(digit)))}"
+        elif style == "title":
+            kind = "heading1"
+        else:
+            kind = "paragraph"
+        blocks.append({"type": kind, "text": text, "runs": runs})
+    flush_list()
+    for image in (document or {}).get("images") or []:
+        if isinstance(image, dict) and image.get("data_uri"):
+            blocks.append({"type": "image", "src": image["data_uri"],
+                           "alt": _s(image.get("alt")), "text": ""})
+    return blocks
+
+
+def _blocks_from_client(document):
+    blocks = []
+    for block in (document or {}).get("blocks") or []:
+        if not isinstance(block, dict):
+            continue
+        kind = _s(block.get("type")).lower()
+        text = _s(block.get("text"))
+        runs = block.get("runs") if isinstance(
+            block.get("runs"), list) else None
+        if kind in ("heading1", "heading2", "heading3"):
+            level = int(kind[-1])
+            blocks.append({"type": "paragraph",
+                           "style": f"Heading{level}",
+                           "heading_level": level, "text": text,
+                           "runs": runs or [{"text": text}],
+                           "list": None})
+        elif kind == "list":
+            list_kind = "number" if block.get("ordered") else "bullet"
+            for item in block.get("items") or []:
+                item_text = _s(item.get("text")) \
+                    if isinstance(item, dict) else _s(item)
+                blocks.append({
+                    "type": "paragraph", "style": "ListParagraph",
+                    "heading_level": None, "text": item_text,
+                    "runs": [{"text": item_text}],
+                    "list": {"kind": list_kind, "level": 0}})
+        elif kind == "table":
+            rows = [[{"text": _s(cell)} if not isinstance(cell, dict)
+                     else {"text": _s(cell.get("text"))}
+                     for cell in row or []]
+                    for row in block.get("rows") or []]
+            blocks.append({"type": "table", "header": True,
+                           "rows": rows})
+        elif kind == "image":
+            # write_docx cannot embed images; keep an honest
+            # placeholder instead of silently dropping the block.
+            alt = _s(block.get("alt")) or "image"
+            placeholder = f"[Image: {alt}]"
+            blocks.append({"type": "paragraph", "style": "Normal",
+                           "heading_level": None,
+                           "text": placeholder,
+                           "runs": [{"text": placeholder}],
+                           "list": None})
+        else:
+            blocks.append({"type": "paragraph", "style": "Normal",
+                           "heading_level": None, "text": text,
+                           "runs": runs or [{"text": text}],
+                           "list": None})
+    return {"blocks": blocks, "images": [], "hyperlinks": []}
+
+
+def _parse_doc_bytes(kind, filename, data):
+    import office_docs
+
+    if kind == "csv":
+        text = data.decode("utf-8-sig", "replace")
+        sheet = office_docs.parse_csv(text)
+        sheets = sheet.get("sheets") if isinstance(sheet, dict) else None
+        if not sheets:
+            rows = sheet.get("rows") if isinstance(sheet, dict) else sheet
+            sheets = [{"name": "Sheet", "rows": rows or []}]
+        return {"kind": "csv", "filename": filename, "sheets": sheets}
+    suffix = f".{kind}"
+    with _tempfile.NamedTemporaryFile(
+            suffix=suffix, delete=False) as handle:
+        handle.write(data)
+        temp_path = handle.name
+    try:
+        if kind == "xlsx":
+            workbook = office_docs.read_xlsx(temp_path)
+            return {"kind": "xlsx", "filename": filename,
+                    "sheets": workbook.get("sheets", [])}
+        document = office_docs.read_docx(temp_path)
+        return {"kind": "docx", "filename": filename,
+                "document": {"blocks": _blocks_to_client(document)}}
+    finally:
+        try:
+            Path(temp_path).unlink()
+        except OSError:
+            pass
+
+
+def _build_doc_bytes(kind, body):
+    import office_docs
+
+    if kind == "csv":
+        sheets = _sheets_in(body.get("sheets"))
+        rows = [[_plain_cell(c) for c in row]
+                for row in sheets[0]["rows"]]
+        return office_docs.rows_to_csv(rows).encode("utf-8")
+    suffix = f".{kind}"
+    with _tempfile.NamedTemporaryFile(
+            suffix=suffix, delete=False) as handle:
+        temp_path = handle.name
+    try:
+        if kind == "xlsx":
+            office_docs.write_xlsx(
+                temp_path, {"sheets": _sheets_in(body.get("sheets"))})
+        else:
+            office_docs.write_docx(
+                temp_path, _blocks_from_client(body.get("document")))
+        return Path(temp_path).read_bytes()
+    finally:
+        try:
+            Path(temp_path).unlink()
+        except OSError:
+            pass
+
+
+def _doc_export_text(kind, fmt, body):
+    import office_docs
+
+    if body.get("document") is not None or kind == "docx":
+        blocks = (body.get("document") or {}).get("blocks") or []
+        if fmt == "csv":
+            raise _RouteError(
+                "CSV export needs a spreadsheet, not a document.")
+        lines = []
+        for block in blocks:
+            if not isinstance(block, dict):
+                continue
+            btype = _s(block.get("type")).lower()
+            text = _s(block.get("text"))
+            if btype == "table":
+                rows = [[_s(c.get("text")) if isinstance(c, dict)
+                         else _s(c) for c in row or []]
+                        for row in block.get("rows") or []]
+                if fmt == "md":
+                    for index, row in enumerate(rows):
+                        lines.append("| " + " | ".join(row) + " |")
+                        if index == 0:
+                            lines.append("|" + " --- |" * len(row))
+                else:
+                    lines.append("<table>" + "".join(
+                        "<tr>" + "".join(
+                            f"<td>{_htmlmod.escape(cell)}</td>"
+                            for cell in row) + "</tr>"
+                        for row in rows) + "</table>")
+            elif btype == "list":
+                for number, item in enumerate(
+                        block.get("items") or [], 1):
+                    item_text = _s(item.get("text")) \
+                        if isinstance(item, dict) else _s(item)
+                    if fmt == "md":
+                        marker = f"{number}." if block.get("ordered") \
+                            else "-"
+                        lines.append(f"{marker} {item_text}")
+                    else:
+                        lines.append(
+                            f"<li>{_htmlmod.escape(item_text)}</li>")
+            elif btype.startswith("heading"):
+                level = int(btype[-1]) if btype[-1:].isdigit() else 1
+                lines.append("#" * level + f" {text}" if fmt == "md"
+                             else f"<h{level}>{_htmlmod.escape(text)}"
+                                  f"</h{level}>")
+            elif text:
+                lines.append(text if fmt == "md"
+                             else f"<p>{_htmlmod.escape(text)}</p>")
+        separator = "\n\n" if fmt == "md" else "\n"
+        return separator.join(lines)
+    sheets = _sheets_in(body.get("sheets"))
+    evaluated = office_docs.evaluate_workbook({"sheets": sheets})
+    sheets = evaluated.get("sheets") or sheets
+    if fmt == "csv":
+        rows = [[_plain_cell(c) for c in row]
+                for row in sheets[0]["rows"]]
+        return office_docs.rows_to_csv(rows)
+    parts = []
+    for sheet in sheets:
+        rows = [[_s(_plain_cell(c)) for c in row]
+                for row in sheet.get("rows") or []]
+        if fmt == "md":
+            if len(sheets) > 1:
+                parts.append(f"## {sheet.get('name') or 'Sheet'}")
+            for index, row in enumerate(rows):
+                parts.append("| " + " | ".join(row) + " |")
+                if index == 0:
+                    parts.append("|" + " --- |" * len(row))
+        else:
+            if len(sheets) > 1:
+                parts.append(
+                    f"<h2>{_htmlmod.escape(_s(sheet.get('name')))}</h2>")
+            parts.append("<table>" + "".join(
+                "<tr>" + "".join(
+                    f"<td>{_htmlmod.escape(cell)}</td>" for cell in row)
+                + "</tr>" for row in rows) + "</table>")
+    return "\n".join(parts)
+
+
+def _rows_from_objects(rows):
+    headers = []
+    for row in rows or []:
+        if isinstance(row, dict):
+            for key in row:
+                if key not in headers:
+                    headers.append(key)
+    table = [headers]
+    for row in rows or []:
+        if isinstance(row, dict):
+            table.append([row.get(h, "") for h in headers])
+        elif isinstance(row, (list, tuple)):
+            table.append(list(row))
+    return table
+
+
+def _office_docs_routes(sidecar, method, path, query, body):
+    import office_docs
+
+    base = "/library/docs"
+    if path == f"{base}/open" and method == "POST":
+        item_id = _body_id(body, "item_id", "id")
+        if item_id:
+            target = sidecar.file_library().file_target(item_id)
+            filename = target.get("filename") or ""
+            kind = _doc_kind_from_filename(filename)
+            if not kind:
+                raise _RouteError(
+                    "Only .xlsx, .docx and .csv files can be opened "
+                    "in the office editors.")
+            data = target.get("data")
+            if data is None:
+                data = Path(target["path"]).read_bytes()
+            result = _parse_doc_bytes(kind, filename, data)
+            result["item_id"] = item_id
+            return 200, result
+        filename = _s(body.get("filename"))
+        kind = _doc_kind_from_filename(filename)
+        if not kind:
+            raise _RouteError(
+                "Only .xlsx, .docx and .csv files can be opened "
+                "in the office editors.")
+        encoded = body.get("content_base64") or ""
+        if len(encoded) > 42 * 1024 * 1024:  # ~30 MB decoded cap
+            raise _RouteError("That file is larger than 30 MB.")
+        try:
+            data = _b64mod.b64decode(encoded, validate=False)
+        except Exception:
+            raise _RouteError("That file upload was not valid base64.")
+        return 200, _parse_doc_bytes(kind, filename, data)
+    if path == f"{base}/save" and method == "POST":
+        kind = _s(body.get("kind")).lower()
+        if kind not in _DOC_KINDS:
+            raise _RouteError("Save kind must be xlsx, docx or csv.")
+        filename = _s(body.get("filename")) or f"document.{kind}"
+        if _doc_kind_from_filename(filename) != kind:
+            filename = filename.rsplit(".", 1)[0] + f".{kind}" \
+                if "." in filename else f"{filename}.{kind}"
+        data = _build_doc_bytes(kind, body)
+        item_id = _body_id(body, "item_id", "id")
+        library = sidecar.file_library()
+        if item_id:
+            try:
+                target = library.file_target(item_id)
+            except Exception:
+                target = None
+            if target and _doc_kind_from_filename(
+                    target.get("filename") or "") == kind \
+                    and target.get("path"):
+                existing = Path(target["path"]).resolve()
+                library_root = (sidecar.data_dir / "library").resolve()
+                if library_root in existing.parents:
+                    stem = Path(filename).stem
+                    if stem and stem != Path(
+                            target["filename"]).stem:
+                        library.rename_item(
+                            {"id": item_id, "title": stem})
+                        target = library.file_target(item_id)
+                        existing = Path(target["path"]).resolve()
+                    # Atomic overwrite of the library-owned file.
+                    temp = existing.with_suffix(
+                        existing.suffix + ".tmp-save")
+                    temp.write_bytes(data)
+                    temp.replace(existing)
+                    if body.get("space_id"):
+                        library.update_item({
+                            "id": item_id,
+                            "space_id": body.get("space_id")})
+                    return 200, {"item_id": item_id,
+                                 "filename": existing.name,
+                                 "message": "Saved."}
+        result = library.add_item({
+            "kind": "document", "filename": filename,
+            "title": Path(filename).stem,
+            "space_id": body.get("space_id") or "",
+            "content_base64": _b64mod.b64encode(data).decode(),
+        })
+        item = result.get("item") or result
+        return 200, {"item_id": item.get("id", ""),
+                     "filename": item.get("filename") or filename,
+                     "item": item, "message": "Saved to your library."}
+    if path == f"{base}/export" and method == "POST":
+        kind = _s(body.get("kind")).lower()
+        fmt = _s(body.get("format")).lower() or "md"
+        if fmt not in ("csv", "md", "html"):
+            raise _RouteError("Export format must be csv, md or html.")
+        text = _doc_export_text(kind, fmt, body)
+        stem = Path(_s(body.get("filename")) or "document").stem
+        return 200, {"content": text, "text": text,
+                     "filename": f"{stem}.{fmt}"}
+    if path == f"{base}/templates" and method == "GET":
+        grouped = office_docs.list_templates()
+        templates = []
+        for entry in grouped.get("word", []):
+            templates.append({**entry, "kind": "docx",
+                              "description": "Word document template"})
+        for entry in grouped.get("excel", []):
+            templates.append({**entry, "kind": "xlsx",
+                              "description": "Spreadsheet template"})
+        return 200, {"templates": templates}
+    if path == f"{base}/from-template" and method == "POST":
+        template = _s(body.get("template") or body.get("template_id"))
+        data = body.get("data") if isinstance(body.get("data"), dict) \
+            else None
+        grouped = office_docs.list_templates()
+        if any(t["id"] == template for t in grouped.get("word", [])):
+            document = office_docs.word_template(template, data)
+            return 200, {"kind": "docx",
+                         "filename": f"{template}.docx",
+                         "document": {
+                             "blocks": _blocks_to_client(document)}}
+        if any(t["id"] == template for t in grouped.get("excel", [])):
+            workbook = office_docs.excel_template(template, data)
+            return 200, {"kind": "xlsx",
+                         "filename": f"{template}.xlsx",
+                         "sheets": workbook.get("sheets", [])}
+        raise _RouteError(f"Unknown template: {template or '(none)'}")
+    if path == f"{base}/agent" and method == "POST":
+        action = _s(body.get("action")).lower()
+        content = _s(body.get("content"))
+        prompt = _s(body.get("prompt"))
+        chat_fn = sidecar._hub_chat_prompt
+        if action == "summarize":
+            looks_sheet = "\t" in content or content.startswith("Sheet:")
+            if looks_sheet:
+                rows = [line.split("\t") for line in content.splitlines()
+                        if line.strip()
+                        and not line.startswith("Sheet:")]
+                result = office_docs.summarize_sheet(
+                    {"name": "Sheet", "rows": rows}, chat_fn=chat_fn)
+                return 200, {"text": result.get("summary", ""),
+                             "summary": result.get("summary", ""),
+                             "stats": result.get("stats")}
+            result = office_docs.summarize_document(
+                content, chat_fn=chat_fn)
+            return 200, {"text": result.get("summary", ""),
+                         "summary": result.get("summary", "")}
+        if action == "clean":
+            rows = [line.split("\t") if "\t" in line
+                    else line.split(",")
+                    for line in content.splitlines()
+                    if line.strip() and not line.startswith("Sheet:")]
+            result = office_docs.clean_data(
+                {"name": "Sheet", "rows": rows}, chat_fn=chat_fn)
+            suggestions = list(result.get("suggestions") or [])
+            if result.get("ai_suggestions"):
+                suggestions.append(str(result["ai_suggestions"]))
+            cleaned = result.get("cleaned_sheet")
+            return 200, {"text": "\n".join(suggestions),
+                         "suggestions": suggestions,
+                         "sheets": [cleaned] if cleaned else [],
+                         "stats": result.get("stats")}
+        if action == "draft":
+            result = office_docs.draft_document(
+                prompt or content, chat_fn=chat_fn,
+                kind=_s(body.get("kind") or body.get("template"))
+                or "letter")
+            document = result.get("document") or {}
+            return 200, {"text": result.get("text", ""),
+                         "document": {
+                             "blocks": _blocks_to_client(document)}}
+        if action == "rewrite":
+            result = office_docs.rewrite_document(
+                content, prompt or "Improve clarity and professionalism",
+                chat_fn=chat_fn)
+            return 200, {"text": result.get("text", ""),
+                         "changed": result.get("changed", False)}
+        raise _RouteError(
+            "Agent action must be summarize, clean, draft or rewrite.")
+    if path == f"{base}/import-items" and method == "POST":
+        table = _rows_from_objects(body.get("rows") or [])
+        items = office_docs.sheet_to_items(table)
+        billing = sidecar.billing_store()
+        imported, errors = 0, []
+        for item in items:
+            try:
+                billing.create_catalog_item({
+                    "name": item.get("description", ""),
+                    "description": item.get("description", ""),
+                    "unit": item.get("unit", ""),
+                    "unit_price": item.get("unit_price", 0),
+                    "category": item.get("category") or "General",
+                })
+                imported += 1
+            except Exception as exc:
+                errors.append(str(exc))
+        return 200, {"ok": True, "imported": imported,
+                     "count": imported, "errors": errors,
+                     "message": f"Sent {imported} row(s) to "
+                                "quotation items."}
+    if path == f"{base}/import-sales" and method == "POST":
+        table = _rows_from_objects(body.get("rows") or [])
+        entries = office_docs.sheet_to_sales(table)
+        office = sidecar.office_store()
+        imported, errors = 0, []
+        for entry in entries:
+            try:
+                office.create_sale(entry)
+                imported += 1
+            except Exception as exc:
+                errors.append(str(exc))
+        return 200, {"ok": True, "imported": imported,
+                     "count": imported, "errors": errors,
+                     "message": f"Imported {imported} sales row(s)."}
+    return None
+
+
+
+# -- integrations -----------------------------------------------------------
+
+_EVENT_BASE_MAP = {"lead": "sales", "routine": "skill", "bot": "skill"}
+_INBOUND_TARGET_MAP = {"create_task": "create_task",
+                       "create_lead": "create_lead",
+                       "create_reminder": "create_reminder",
+                       "create_note": "create_note",
+                       "notify": "create_note",
+                       "run_routine": "create_task"}
+
+
+def _connection_out(conn):
+    out = dict(conn)
+    health = out.get("health") if isinstance(out.get("health"), dict) \
+        else {}
+    out["status"] = health.get("status", "untested")
+    out["provider_id"] = out.get("provider", "")
+    has_secret = out.get("has_secret") or {}
+    out["secrets_present"] = [k for k, v in has_secret.items() if v]
+    out.pop("secret_names", None)  # secret-store names stay server-side
+    config = out.get("config")
+    if isinstance(config, dict):
+        out["config"] = {k: v for k, v in config.items()
+                         if not k.startswith("_")}
+    return out
+
+
+def _events_in(events):
+    mapped = []
+    for event in events or []:
+        event = _s(event).lower()
+        if not event or event == "ping":
+            continue
+        base, _, rest = event.partition(".")
+        base = _EVENT_BASE_MAP.get(base, base)
+        mapped.append(base + (f".{rest}" if rest else ""))
+    if not mapped:
+        raise _RouteError(
+            "Choose at least one supported event (goal, task, "
+            "meeting, quotation, invoice, sales, reminder, memory "
+            "or skill).")
+    return mapped
+
+
+def _webhook_out_out(store, hook):
+    out = dict(hook)
+    out.pop("secret_name", None)
+    out["secret_present"] = bool(out.get("has_secret"))
+    out["secrets_present"] = ["secret"] if out.get("has_secret") else []
+    try:
+        deliveries = [d for d in store.list_deliveries(
+            limit=200, direction="out")
+            if d.get("webhook_id") == out.get("id")]
+    except Exception:
+        deliveries = []
+    out["deliveries"] = deliveries
+    if deliveries:
+        latest = deliveries[-1]
+        out["last_status"] = latest.get("status", "")
+        out["last_delivery_at"] = latest.get("at", "")
+        out["last_error"] = latest.get("error", "")
+    return out
+
+
+def _webhook_in_out(hook):
+    out = dict(hook)
+    token = out.pop("token", None)
+    mapping = out.get("mapping") or {}
+    out["mapping"] = {
+        "target": out.get("action", "create_task"),
+        "fields": {source: target for target, source in mapping.items()
+                   if isinstance(source, str)},
+    }
+    out["target"] = out.get("action", "create_task")
+    out["url"] = out.get("url_path", "")
+    out["received_count"] = out.get("receive_count", 0)
+    return out, token
+
+
+def _webhook_in_payload(body):
+    data = {"name": body.get("name") or "Inbound webhook",
+            "enabled": body.get("enabled", True)}
+    mapping = body.get("mapping") if isinstance(
+        body.get("mapping"), dict) else {}
+    target = _s(body.get("target") or mapping.get("target")
+                or body.get("action") or "create_task").lower()
+    if target not in _INBOUND_TARGET_MAP:
+        raise _RouteError(
+            "Webhook target must be create_task, create_lead, "
+            "create_reminder or create_note.")
+    data["action"] = _INBOUND_TARGET_MAP[target]
+    fields = mapping.get("fields") if isinstance(
+        mapping.get("fields"), dict) else None
+    if fields is not None:
+        # Client maps incoming -> local; the module maps local ->
+        # incoming dotted path.
+        data["mapping"] = {_s(local): _s(source)
+                           for source, local in fields.items()
+                           if _s(local) and _s(source)}
+    elif mapping:
+        data["mapping"] = {k: v for k, v in mapping.items()
+                           if k != "target"}
+    return data
+
+
+def _custom_rest_test(body):
+    import time as _time
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
+    method = _s(body.get("method")).upper() or "GET"
+    if method not in ("GET", "POST", "PUT", "PATCH", "DELETE"):
+        raise _RouteError("Method must be GET, POST, PUT, PATCH "
+                          "or DELETE.")
+    url = _s(body.get("url"))
+    parsed = urllib.parse.urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise _RouteError("Enter a full http(s) URL to test.")
+    if parsed.username or parsed.password:
+        raise _RouteError(
+            "Do not embed credentials in the URL; use the auth fields.")
+    query = body.get("query") or body.get("params") or {}
+    if isinstance(query, dict) and query:
+        separator = "&" if parsed.query else "?"
+        url = url + separator + urllib.parse.urlencode(
+            {k: v for k, v in query.items() if v not in (None, "")})
+    headers = {}
+    raw_headers = body.get("headers") or {}
+    if isinstance(raw_headers, dict):
+        for key, value in raw_headers.items():
+            if _s(key) and value not in (None, ""):
+                headers[_s(key)] = str(value)
+    secrets_to_redact = []
+    auth = body.get("auth") if isinstance(body.get("auth"), dict) else {}
+    auth_type = _s(auth.get("type") or body.get("auth_type")).lower()
+    token = _s(auth.get("token") or auth.get("api_key")
+               or body.get("token") or body.get("api_key"))
+    if auth_type == "bearer" and token:
+        headers["Authorization"] = f"Bearer {token}"
+        secrets_to_redact.append(token)
+    elif auth_type in ("api_key", "apikey") and token:
+        header_name = _s(auth.get("header_name")
+                         or auth.get("header")) or "X-API-Key"
+        headers[header_name] = token
+        secrets_to_redact.append(token)
+    elif auth_type == "basic":
+        username = _s(auth.get("username"))
+        password = str(auth.get("password") or "")
+        if username:
+            encoded = _b64mod.b64encode(
+                f"{username}:{password}".encode()).decode()
+            headers["Authorization"] = f"Basic {encoded}"
+            secrets_to_redact.extend([password, encoded])
+    payload = None
+    raw_body = body.get("raw_body")
+    if isinstance(raw_body, str) and raw_body:
+        payload = raw_body.encode()
+    elif body.get("body") not in (None, ""):
+        value = body["body"]
+        if isinstance(value, str):
+            payload = value.encode()
+        else:
+            payload = json.dumps(value).encode()
+            headers.setdefault("Content-Type", "application/json")
+    request = urllib.request.Request(
+        url, data=payload if method != "GET" else None,
+        headers=headers, method=method)
+    started = _time.monotonic()
+    status, response_headers, raw = None, {}, b""
+    error = ""
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            status = response.status
+            response_headers = dict(response.headers.items())
+            raw = response.read(64 * 1024)
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        response_headers = dict(exc.headers.items()) \
+            if exc.headers else {}
+        raw = exc.read(64 * 1024)
+    except Exception as exc:
+        error = f"{exc.__class__.__name__}: {exc}"
+    duration_ms = int((_time.monotonic() - started) * 1000)
+    preview = raw.decode("utf-8", "replace")[:4000]
+    safe_headers = {}
+    for key, value in response_headers.items():
+        if key.lower() in ("set-cookie", "authorization",
+                           "www-authenticate"):
+            safe_headers[key] = "[redacted]"
+        else:
+            safe_headers[key] = value
+    for secret in secrets_to_redact:
+        if secret:
+            preview = preview.replace(secret, "[redacted]")
+            error = error.replace(secret, "[redacted]")
+    ok = status is not None and 200 <= status < 400
+    return {"ok": ok, "status_code": status,
+            "duration_ms": duration_ms, "headers": safe_headers,
+            "body": preview, "preview": preview,
+            "message": error or (f"HTTP {status}" if status
+                                 else "Request failed."),
+            "error": error}
+
+
+def _integrations_routes(sidecar, method, path, query, body):
+    store = sidecar.integrations()
+    base = "/integrations"
+    if path == f"{base}/catalog" and method == "GET":
+        connections = store.list_connections()
+        catalog = []
+        for entry in store.catalog():
+            item = dict(entry)
+            item["fields"] = entry.get("auth_fields", [])
+            item["auth_type"] = entry.get("auth_style", "")
+            capabilities = entry.get("capabilities") or []
+            item.setdefault("description",
+                            "Supports " + ", ".join(capabilities)
+                            if capabilities else "")
+            item["connected_count"] = sum(
+                1 for c in connections
+                if c.get("provider") == entry.get("id"))
+            catalog.append(item)
+        return 200, {"catalog": catalog}
+    if path == f"{base}/connections" and method == "GET":
+        return 200, {"connections": [_connection_out(c)
+                                     for c in store.list_connections()]}
+    if path == f"{base}/connections" and method == "POST":
+        return 200, {"connection": _connection_out(
+            store.create_connection(body))}
+    if path == f"{base}/connections/update" and method == "POST":
+        data = dict(body)
+        connection_id = _body_id(data)
+        for key in ("id", "provider_id", "integration_id", "provider"):
+            data.pop(key, None)
+        return 200, {"connection": _connection_out(
+            store.update_connection(connection_id, data))}
+    if path == f"{base}/connections/delete" and method == "POST":
+        return 200, store.delete_connection(_body_id(body))
+    if path == f"{base}/connections/test" and method == "POST":
+        result = store.test_connection(_body_id(body))
+        result.setdefault("message",
+                          "Connection works." if result.get("ok")
+                          else _s(result.get("error"))
+                          or "Connection test failed.")
+        return 200, result
+    if path == f"{base}/connections/sync" and method == "POST":
+        connection_id = _body_id(body)
+        connection = store.get_connection(connection_id)
+        capabilities = connection.get("capabilities") or []
+        provider = connection.get("provider", "")
+        attempts = []
+        if "contacts" in capabilities or not capabilities:
+            attempts.append(("contacts", store.sync_contacts))
+        if "deals" in capabilities or not capabilities:
+            attempts.append(("deals", store.sync_deals))
+        counts, errors = {}, []
+        for kind, fn in attempts:
+            try:
+                result = fn(connection_id)
+                counts[kind] = result.get("count", 0)
+                if kind == "deals":
+                    _import_synced_deals(
+                        sidecar, provider, result.get("deals") or [])
+            except Exception as exc:
+                errors.append(f"{kind}: {exc}")
+        total = sum(counts.values())
+        if errors and not counts:
+            return 200, {"ok": False, "count": 0,
+                         "message": "Sync failed — " + "; ".join(errors),
+                         "error": "; ".join(errors)}
+        detail = ", ".join(f"{v} {k}" for k, v in counts.items())
+        message = f"Synced {detail} from {provider}."
+        if counts.get("deals"):
+            message += " Deals were added to Office sales."
+        if counts.get("contacts"):
+            message += (" Contacts were fetched and mapped; "
+                        "LocalBotz has no contacts store yet, so "
+                        "they were not saved.")
+        if errors:
+            message += " Some parts failed: " + "; ".join(errors)
+        return 200, {"ok": True, "count": total,
+                     "contacts_count": counts.get("contacts", 0),
+                     "deals_count": counts.get("deals", 0),
+                     "message": message}
+    if path == f"{base}/sync-log" and method == "GET":
+        connection_id = query.get("connection_id", "")
+        names = {c["id"]: c.get("name") or c.get("provider", "")
+                 for c in store.list_connections()}
+        entries = []
+        for entry in store.list_sync_log(limit=200):
+            if connection_id \
+                    and entry.get("connection_id") != connection_id:
+                continue
+            entries.append({
+                **entry,
+                "action": entry.get("kind", ""),
+                "status": "ok" if entry.get("ok") else "error",
+                "message": entry.get("detail", ""),
+                "connection_name": names.get(
+                    entry.get("connection_id"),
+                    entry.get("provider", "")),
+            })
+        return 200, {"log": entries, "entries": entries}
+    if path == f"{base}/webhooks-out" and method == "GET":
+        return 200, {"webhooks": [_webhook_out_out(store, h)
+                                  for h in store.list_webhooks_out()]}
+    if path == f"{base}/webhooks-out" and method == "POST":
+        data = dict(body)
+        data.pop("id", None)
+        data["events"] = _events_in(data.get("events"))
+        return 200, {"webhook": _webhook_out_out(
+            store, store.create_webhook_out(data))}
+    if path == f"{base}/webhooks-out/update" and method == "POST":
+        data = dict(body)
+        hook_id = _body_id(data)
+        data.pop("id", None)
+        if "events" in data:
+            data["events"] = _events_in(data.get("events"))
+        return 200, {"webhook": _webhook_out_out(
+            store, store.update_webhook_out(hook_id, data))}
+    if path == f"{base}/webhooks-out/delete" and method == "POST":
+        return 200, store.delete_webhook_out(_body_id(body))
+    if path == f"{base}/webhooks-out/test" and method == "POST":
+        delivery = store.test_ping(_body_id(body))
+        ok = delivery.get("status") == "delivered"
+        return 200, {"ok": ok, "delivery": delivery,
+                     "status_code": delivery.get("status_code"),
+                     "message": "Test ping delivered." if ok
+                     else _s(delivery.get("error"))
+                     or "Test ping failed."}
+    if path == f"{base}/webhooks-in" and method == "GET":
+        return 200, {"webhooks": [_webhook_in_out(h)[0]
+                                  for h in store.list_webhooks_in()]}
+    if path == f"{base}/webhooks-in" and method == "POST":
+        hook, token = _webhook_in_out(
+            store.create_webhook_in(_webhook_in_payload(body)))
+        # Token is returned exactly once, here.
+        return 200, {"webhook": hook, "secret": token, "token": token}
+    if path == f"{base}/webhooks-in/update" and method == "POST":
+        data = _webhook_in_payload(body)
+        return 200, {"webhook": _webhook_in_out(
+            store.update_webhook_in(_body_id(body), data))[0]}
+    if path == f"{base}/webhooks-in/delete" and method == "POST":
+        return 200, store.delete_webhook_in(_body_id(body))
+    if path == f"{base}/custom-rest/test" and method == "POST":
+        return 200, _custom_rest_test(body)
+    return None
+
+
+def _import_synced_deals(sidecar, provider, deals):
+    """Persist synced deals as office sales, deduped by external id
+    kept in document_id. Best-effort: a bad row never fails sync."""
+    office = sidecar.office_store()
+    existing = {s.get("document_id") for s in office.list_sales()
+                if s.get("document_id")}
+    for deal in deals:
+        if not isinstance(deal, dict):
+            continue
+        external = _s(deal.get("id") or deal.get("external_id"))
+        marker = f"{provider}:{external}" if external else ""
+        if marker and marker in existing:
+            continue
+        client = _s(deal.get("client") or deal.get("company")
+                    or deal.get("name") or deal.get("title"))
+        if not client:
+            continue
+        status = _s(deal.get("status")).lower()
+        module_status = {"won": "won", "paid": "paid",
+                         "lost": "lost", "closed won": "won",
+                         "closed lost": "lost"}.get(status, "quote")
+        try:
+            office.create_sale({
+                "client": client,
+                "product": _s(deal.get("product")
+                              or deal.get("title") or deal.get("name")),
+                "amount": deal.get("amount") or deal.get("value") or 0,
+                "currency": _s(deal.get("currency")) or "USD",
+                "status": module_status,
+                "date": _s(deal.get("date")
+                           or deal.get("close_date"))[:10],
+                "document_id": marker,
+                "notes": f"Synced from {provider}.",
+            })
+            if marker:
+                existing.add(marker)
+        except Exception:
+            continue
+
+
+def _inbound_webhook(sidecar, hook_id, token, payload):
+    """POST /webhooks/in/<id> — authenticated by the hook's own
+    token, before the sidecar bearer check (like routine webhooks)."""
+    from integrations import IntegrationError
+
+    store = sidecar.integrations()
+    try:
+        result = store.handle_inbound(hook_id, token, payload)
+    except IntegrationError as exc:
+        message = str(exc)
+        status = 404 if "not found" in message.lower() else 401
+        return status, {"error": message}
+    action, data = result.get("action"), result.get("data") or {}
+    office = sidecar.office_store()
+    created = {}
+    try:
+        if action == "create_task":
+            created = office.create_task({
+                "title": _s(data.get("title") or data.get("name"))
+                or "Task from webhook",
+                "description": _s(data.get("description")
+                                  or data.get("notes")
+                                  or data.get("body")),
+                "due_date": _s(data.get("due_date")
+                               or data.get("due"))[:10],
+                "client": _s(data.get("client")
+                             or data.get("company")),
+            })
+        elif action == "create_reminder":
+            created = sidecar.reminders_store().create({
+                "title": _s(data.get("title") or data.get("name"))
+                or "Reminder from webhook",
+                "remind_at": _s(data.get("remind_at")
+                                or data.get("due_date")
+                                or data.get("date")),
+                "note": _s(data.get("note") or data.get("description")),
+                "client": _s(data.get("client")),
+            })
+        elif action == "create_note":
+            created = sidecar.multiagent().add_note(
+                _s(data.get("title") or data.get("name"))
+                or "Note from webhook",
+                _s(data.get("body") or data.get("notes")
+                   or data.get("description") or data.get("text")))
+        elif action == "create_lead":
+            name = _s(data.get("name") or data.get("client")
+                      or data.get("company")) or "New lead"
+            contact_bits = [f"{label}: {data[key]}"
+                            for key, label in (
+                                ("email", "Email"), ("phone", "Phone"),
+                                ("company", "Company"))
+                            if _s(data.get(key))]
+            created = office.create_sale({
+                "client": name,
+                "product": _s(data.get("product")
+                              or data.get("title")) or "Lead",
+                "amount": data.get("amount") or 0,
+                "status": "quote",
+                "notes": " · ".join(contact_bits
+                                    + [_s(data.get("notes"))]).strip(" ·"),
+            })
+    except Exception as exc:
+        return 400, {"error": f"Webhook accepted but the "
+                              f"{action} action failed: {exc}"}
+    return 202, {"ok": True, "action": action, "data": data,
+                 "result": created,
+                 "webhook_id": result.get("webhook_id")}
+
+
+# -- feed & ideas -----------------------------------------------------------
+
+def _feed_context(sidecar, extra=None):
+    office = sidecar.office_store()
+    context = {
+        "goals": office.list_goals(),
+        "tasks": office.list_tasks(),
+        "meetings": office.list_meetings(),
+        "sales": office.list_sales(),
+        "reminders": sidecar.reminders_store().list_reminders(),
+        "memory": [],
+        "skills": [],
+    }
+    if extra:
+        context.update(extra)
+    return context
+
+
+def _feed_item_out(item):
+    out = dict(item)
+    if out.get("url") and out.get("source") not in (
+            "Goals", "Tasks", "Meetings", "Sales", "Reminders",
+            "Memory", "Skills"):
+        out.setdefault("origin", "rss")
+    elif out.get("ai"):
+        out.setdefault("origin", "ai")
+    else:
+        out.setdefault("origin", "fallback")
+    out.setdefault("published_at", out.get("time", ""))
+    return out
+
+
+def _feed_prefs_out(sidecar, prefs):
+    out = dict(prefs)
+    out["include_topics"] = prefs.get("topics_include", [])
+    out["avoid_topics"] = prefs.get("topics_avoid", [])
+    out["quiet_hours_enabled"] = bool(
+        prefs.get("quiet_start") and prefs.get("quiet_end"))
+    out["quiet_hours_start"] = prefs.get("quiet_start") or "22:00"
+    out["quiet_hours_end"] = prefs.get("quiet_end") or "07:00"
+    schedule = prefs.get("schedule") or {}
+    out["schedule_enabled"] = bool(schedule.get("morning")
+                                   or schedule.get("evening"))
+    out["schedule_morning"] = bool(schedule.get("morning"))
+    out["schedule_evening"] = bool(schedule.get("evening"))
+    out["schedule_time"] = _extra_get(
+        sidecar, "feedScheduleTime", "08:00") or "08:00"
+    return out
+
+
+def _rss_out(feed):
+    out = dict(feed)
+    out["name"] = out.get("title") or out.get("url", "")
+    out["last_refreshed_at"] = out.get("last_fetched", "")
+    out["error"] = out.get("last_error", "")
+    return out
+
+
+def _idea_out(idea):
+    out = dict(idea)
+    out.setdefault("origin", out.get("source", ""))
+    out["saved"] = out.get("status") in ("saved", "running")
+    return out
+
+
+def _feed_ideas_routes(sidecar, method, path, query, body):
+    store = sidecar.feed_ideas_store()
+    if path == "/feed" and method == "GET":
+        items = store.list_feed(
+            status=query.get("status") or None,
+            category=query.get("category") or None)
+        return 200, {"items": [_feed_item_out(i) for i in items]}
+    if path == "/feed/generate" and method == "POST":
+        result = store.generate_feed(context=_feed_context(sidecar))
+        result = {**result, "items": [_feed_item_out(i)
+                                      for i in result.get("items", [])],
+                  "generated_by": result.get("summary_source", "")}
+        result.pop("cards", None)
+        return 200, result
+    if path == "/feed/dismiss" and method == "POST":
+        card = store.dismiss_feed_item(_body_id(body))
+        return 200, {"ok": True, "item": _feed_item_out(card),
+                     "message": "Dismissed."}
+    if path in ("/feed/save-task", "/feed/save-goal",
+                "/feed/save-notebook") and method == "POST":
+        card_id = _body_id(body)
+        card = next((c for c in store.list_feed(
+            include_dismissed=True, limit=500)
+            if c.get("id") == card_id), None)
+        if card is None:
+            raise _RouteError("Feed item not found.", status=404)
+        headline = _s(card.get("headline")) or "Feed item"
+        detail = _s(card.get("summary"))
+        source_bits = [b for b in (_s(card.get("source")),
+                                   _s(card.get("url"))) if b]
+        if source_bits:
+            detail = (detail + "\nSource: "
+                      + " · ".join(source_bits)).strip()
+        office = sidecar.office_store()
+        if path == "/feed/save-task":
+            created = office.create_task({
+                "title": headline, "description": detail})
+            message = "Saved as a task."
+            key = "task"
+        elif path == "/feed/save-goal":
+            category = _s(card.get("category"))
+            created = office.create_goal({
+                "title": headline, "status_note": detail,
+                "category": category if category in (
+                    "Sales", "Video", "Product", "Office", "Marketing")
+                else "Something else"})
+            message = "Saved as a goal."
+            key = "goal"
+        else:
+            created = sidecar.multiagent().add_note(headline, detail)
+            message = "Saved to your notebook."
+            key = "note"
+        store.save_feed_item(card_id)
+        return 200, {"ok": True, "message": message, key: created}
+    if path == "/feed/preferences" and method == "GET":
+        return 200, {"preferences": _feed_prefs_out(
+            sidecar, store.get_preferences())}
+    if path == "/feed/preferences" and method == "POST":
+        data = {}
+        include = body.get("include_topics", body.get("topics_include"))
+        avoid = body.get("avoid_topics", body.get("topics_avoid"))
+        if include is not None:
+            data["topics_include"] = include
+        if avoid is not None:
+            data["topics_avoid"] = avoid
+        quiet_enabled = body.get("quiet_hours_enabled")
+        if quiet_enabled is False:
+            data["quiet_start"] = ""
+            data["quiet_end"] = ""
+        elif quiet_enabled or "quiet_hours_start" in body \
+                or "quiet_start" in body:
+            data["quiet_start"] = _s(body.get("quiet_hours_start")
+                                     or body.get("quiet_start"))
+            data["quiet_end"] = _s(body.get("quiet_hours_end")
+                                   or body.get("quiet_end"))
+        schedule_enabled = body.get("schedule_enabled",
+                                    body.get("auto_generate"))
+        if schedule_enabled is False:
+            data["schedule"] = {"morning": False, "afternoon": False,
+                                "evening": False}
+        elif schedule_enabled or "schedule_morning" in body \
+                or "schedule_evening" in body:
+            data["schedule"] = {
+                "morning": bool(body.get("schedule_morning", True)),
+                "evening": bool(body.get("schedule_evening", False)),
+            }
+        if _s(body.get("schedule_time")):
+            _extra_set(sidecar, "feedScheduleTime",
+                       _s(body.get("schedule_time"))[:5])
+        if "ai_summary" in body:
+            data["ai_summary"] = bool(body["ai_summary"])
+        return 200, {"preferences": _feed_prefs_out(
+            sidecar, store.update_preferences(data))}
+    if path == "/feed/rss" and method == "GET":
+        return 200, {"rss": [_rss_out(f) for f in store.list_rss()],
+                     "feeds": [_rss_out(f) for f in store.list_rss()]}
+    if path == "/feed/rss" and method == "POST":
+        feed = store.add_rss(
+            _s(body.get("url")),
+            title=_s(body.get("title") or body.get("name")),
+            category=_s(body.get("category")))
+        return 200, {"feed": _rss_out(feed),
+                     "message": "RSS feed added."}
+    if path == "/feed/rss/delete" and method == "POST":
+        feed_id = _body_id(body)
+        if not feed_id and _s(body.get("url")):
+            match = next((f for f in store.list_rss()
+                          if f.get("url") == _s(body.get("url"))), None)
+            feed_id = match.get("id", "") if match else ""
+        if not feed_id:
+            raise _RouteError("RSS feed not found.", status=404)
+        return 200, store.delete_rss(feed_id)
+    if path == "/feed/rss/refresh" and method == "POST":
+        result = store.refresh_rss(_body_id(body) or None)
+        result = {**result,
+                  "feeds": [_rss_out(f)
+                            for f in result.get("feeds", [])],
+                  "message": f"Refreshed {result.get('refreshed', 0)} "
+                             f"feed(s); {result.get('added', 0)} "
+                             "new item(s)."}
+        return 200, result
+    if path == "/ideas" and method == "GET":
+        return 200, {"ideas": [_idea_out(i)
+                               for i in store.list_ideas(
+                                   status=query.get("status") or None,
+                                   category=query.get("category")
+                                   or None)]}
+    if path == "/ideas/generate" and method == "POST":
+        prompt = _s(body.get("prompt") or body.get("topic"))
+        # The module has no prompt parameter; a category named in the
+        # prompt selects that category, and the prompt itself rides
+        # along as context for the AI path.
+        category = next((c for c in ("Sales", "Video", "Product",
+                                     "Office", "Marketing")
+                         if c.lower() in prompt.lower()), None)
+        context = _feed_context(sidecar, {
+            "memory": [{"text": f"Idea request: {prompt}"}]
+            if prompt else []})
+        result = store.generate_ideas(context=context,
+                                      category=category)
+        return 200, {"ideas": [_idea_out(i)
+                               for i in result.get("ideas", [])],
+                     "count": result.get("count", 0),
+                     "generated_by": "ai" if result.get("ai")
+                     else "fallback"}
+    if path == "/ideas/create" and method == "POST":
+        idea = store.create_idea({
+            "title": _s(body.get("title")),
+            "category": _s(body.get("category")) or "Something else",
+            "why": _s(body.get("why")),
+        })
+        return 200, {"idea": _idea_out(idea)}
+    if path == "/ideas/save" and method == "POST":
+        return 200, {"idea": _idea_out(store.save_idea(_body_id(body))),
+                     "message": "Idea saved."}
+    if path == "/ideas/dismiss" and method == "POST":
+        return 200, {"idea": _idea_out(
+            store.dismiss_idea(_body_id(body))),
+            "message": "Idea dismissed."}
+    if path == "/ideas/more" and method == "POST":
+        result = store.more_like_this(
+            _body_id(body), context=_feed_context(sidecar))
+        return 200, {"ideas": [_idea_out(i)
+                               for i in result.get("ideas", [])],
+                     "count": result.get("count", 0),
+                     "generated_by": "ai" if result.get("ai")
+                     else "fallback"}
+    if path == "/ideas/run" and method == "POST":
+        result = store.run_idea(
+            _body_id(body), office_store=sidecar.office_store())
+        goal = result.get("goal") or {}
+        return 200, {**result,
+                     "idea": _idea_out(result.get("idea") or {}),
+                     "message": "Idea turned into a goal with tasks: "
+                                + _s(goal.get("title"))}
+    return None
+
+
+
+# -- credentials vault --------------------------------------------------------
+
+def _vault_status_out(status):
+    out = dict(status)
+    out.pop("store_path", None)
+    out["auto_lock_minutes"] = 5  # unlock TTL used by the routes below
+    return out
+
+
+def _vault_routes(sidecar, method, path, query, body):
+    store = sidecar.vault_store()
+    base = "/vault"
+    if path == f"{base}/status" and method == "GET":
+        return 200, _vault_status_out(store.status())
+    if path == f"{base}/list" and method == "GET":
+        return 200, {"entries": store.list_entries(
+            query=query.get("q") or None,
+            kind=query.get("kind") or None)}
+    if path == f"{base}/create" and method == "POST":
+        entry = store.create(
+            site=_s(body.get("site")) or None,
+            username=_s(body.get("username")),
+            password=str(body.get("password") or ""),
+            notes=_s(body.get("notes")),
+            permission=_s(body.get("permission")) or "ask",
+            kind=_s(body.get("kind")) or "password",
+            provider=_s(body.get("provider")),
+            expires_at=body.get("expires_at"))
+        return 200, {"entry": entry}
+    if path == f"{base}/update" and method == "POST":
+        changes = {k: body.get(k) for k in
+                   ("site", "username", "password", "notes",
+                    "permission", "kind", "provider", "expires_at")
+                   if k in body}
+        return 200, {"entry": store.update(_body_id(body), **changes)}
+    if path == f"{base}/delete" and method == "POST":
+        return 200, store.delete(_body_id(body))
+    if path == f"{base}/unlock" and method == "POST":
+        passphrase = str(body.get("passphrase") or "")
+        if not passphrase:
+            raise _RouteError("Enter your vault passphrase.")
+        # First unlock sets the admin passphrase (module semantics).
+        # The reauth token itself is never sent to the UI; the
+        # session lives server-side for its TTL.
+        store.unlock(passphrase, ttl_seconds=300)
+        sidecar._vault_passphrase = passphrase
+        return 200, _vault_status_out(store.status())
+    if path == f"{base}/lock" and method == "POST":
+        store.lock()
+        sidecar._vault_passphrase = None
+        return 200, _vault_status_out(store.status())
+    if path == f"{base}/reveal" and method == "POST":
+        # Module refuses without a live unlock session.
+        revealed = store.reveal(_body_id(body))
+        return 200, {"password": revealed.get("password", "")}
+    if path == f"{base}/generate" and method == "POST":
+        try:
+            length = int(body.get("length") or 20)
+        except (TypeError, ValueError):
+            length = 20
+        return 200, {"password": store.generate_password(
+            length=length, symbols=bool(body.get("symbols", True)))}
+    if path == f"{base}/import-csv" and method == "POST":
+        result = store.import_csv(str(body.get("content") or ""))
+        result.setdefault(
+            "message",
+            f"Imported {result.get('imported', 0)} credential(s); "
+            f"{result.get('duplicates', 0)} duplicate(s) and "
+            f"{result.get('skipped', 0)} row(s) skipped.")
+        return 200, result
+    if path == f"{base}/export-encrypted" and method == "GET":
+        # The backup is encrypted with the vault passphrase (as the
+        # UI promises), which only exists server-side while unlocked.
+        if not sidecar._vault_passphrase \
+                or not store.status().get("reauth_active"):
+            raise _RouteError(
+                "Unlock the vault first, then export the encrypted "
+                "backup.", status=423)
+        envelope = store.export_backup(sidecar._vault_passphrase)
+        return 200, {
+            "filename": "localbotz-credentials-backup.json",
+            "content": json.dumps(envelope, indent=2),
+        }
+    if path == f"{base}/import-encrypted" and method == "POST":
+        passphrase = str(body.get("passphrase") or "") \
+            or sidecar._vault_passphrase or ""
+        if not passphrase:
+            raise _RouteError(
+                "Enter the passphrase this backup was made with, "
+                "or unlock the vault first.")
+        result = store.import_backup(
+            str(body.get("content") or ""), passphrase)
+        result.setdefault(
+            "message",
+            f"Imported {result.get('imported', 0)} credential(s).")
+        return 200, result
+    if path == f"{base}/audit" and method == "GET":
+        return 200, {"entries": store.audit_log(limit=200)}
+    return None
+
+
+# -- permissions --------------------------------------------------------------
+
+_PERMISSION_CATEGORY_MAP = {
+    "connectors": "connectors", "websites": "websites",
+    "spaces": "spaces", "scheduled_tasks": "scheduled",
+    "scheduled": "scheduled",
+    "direct_network_protocols": "protocols",
+    "protocols": "protocols",
+}
+# Client protocol toggles the module does not model natively; their
+# decisions are kept in sidecar settings so the toggles still work.
+_PROTOCOL_CLIENT_ITEMS = (
+    ("ssh", "SSH", "Sign in to another computer (port 22)."),
+    ("ftp", "FTP", "Send and receive files the old way (port 21)."),
+    ("telnet", "Telnet", "Old remote sign-in with no encryption "
+     "(port 23)."),
+    ("smtp", "SMTP", "Send email directly (ports 25, 465, 587)."),
+    ("imap_pop3", "IMAP / POP3",
+     "Read email directly (ports 143, 993, 110, 995)."),
+    ("rdp", "Remote Desktop (RDP)",
+     "Control a Windows desktop (port 3389)."),
+    ("smb", "SMB file sharing",
+     "Open shared folders on a network (port 445)."),
+    ("database", "Databases",
+     "Connect to MySQL, PostgreSQL and similar directly."),
+    ("mqtt", "MQTT",
+     "Talk to smart-home and sensor devices (port 1883)."),
+)
+_PROTOCOL_MODULE_NAME = {"imap_pop3": "imap"}
+_PROTOCOL_EXTRA_ITEMS = {"telnet", "rdp", "smb", "database", "mqtt"}
+
+
+def _permission_state_out(sidecar, store):
+    summary = store.summary()
+    grouped = summary.get("items") or {}
+    items = {
+        "connectors": grouped.get("connectors", []),
+        "websites": grouped.get("websites", []),
+        "spaces": grouped.get("spaces", []),
+        "scheduled_tasks": [
+            {**row, "category": "scheduled_tasks"}
+            for row in grouped.get("scheduled", [])],
+    }
+    protocol_decisions = summary.get("protocols") or {}
+    extras = _extra_get(sidecar, "permissionProtocolExtras", {}) or {}
+    protocols = []
+    for item, label, detail in _PROTOCOL_CLIENT_ITEMS:
+        if item in _PROTOCOL_EXTRA_ITEMS:
+            decision = extras.get(item, "ask")
+        else:
+            decision = protocol_decisions.get(
+                _PROTOCOL_MODULE_NAME.get(item, item), "ask")
+        protocols.append({
+            "category": "direct_network_protocols", "item": item,
+            "label": label, "detail": detail,
+            "decision": decision, "last_used": None})
+    items["direct_network_protocols"] = protocols
+    return {
+        "action_default": summary.get("action_default", "ask_some"),
+        "web_default": summary.get("web_default", "ask_some"),
+        "items": items,
+        "counts": {key: len(value) for key, value in items.items()},
+    }
+
+
+def _permissions_routes(sidecar, method, path, query, body):
+    store = sidecar.permissions()
+    base = "/permissions"
+    if path == base and method == "GET":
+        return 200, _permission_state_out(sidecar, store)
+    if path == f"{base}/defaults" and method == "POST":
+        store.set_defaults(
+            action_default=body.get("action_default"),
+            web_default=body.get("web_default"))
+        return 200, _permission_state_out(sidecar, store)
+    if path in (f"{base}/item", f"{base}/revoke",
+                f"{base}/decision") and method == "POST":
+        category = _s(body.get("category")).lower()
+        item = _s(body.get("item"))
+        module_category = _PERMISSION_CATEGORY_MAP.get(category)
+        if not module_category or not item:
+            raise _RouteError("Choose a permission category and item.")
+        if module_category == "protocols" \
+                and item in _PROTOCOL_EXTRA_ITEMS:
+            extras = _extra_get(
+                sidecar, "permissionProtocolExtras", {}) or {}
+            if path == f"{base}/item":
+                decision = _s(body.get("decision")).lower()
+                if decision not in ("allow", "ask", "deny"):
+                    raise _RouteError(
+                        "Decision must be allow, ask or deny.")
+                extras[item] = decision
+            elif path == f"{base}/revoke":
+                extras.pop(item, None)
+            else:  # decision: only "always" saves a standing rule
+                if _s(body.get("choice")).lower() == "always":
+                    extras[item] = "allow"
+            _extra_set(sidecar, "permissionProtocolExtras", extras)
+            return 200, _permission_state_out(sidecar, store)
+        module_item = _PROTOCOL_MODULE_NAME.get(item, item) \
+            if module_category == "protocols" else item
+        if path == f"{base}/item":
+            store.set_item(module_category, module_item,
+                           _s(body.get("decision")).lower())
+        elif path == f"{base}/revoke":
+            store.revoke(module_category, module_item)
+        else:
+            store.record_decision(
+                module_category, module_item,
+                _s(body.get("choice")).lower(),
+                risk=_s(body.get("risk")) or None,
+                detail=_s(body.get("detail")))
+        return 200, _permission_state_out(sidecar, store)
+    if path == f"{base}/audit" and method == "GET":
+        entries = []
+        for entry in store.audit(limit=200):
+            row = dict(entry)
+            if row.get("category") == "scheduled":
+                row["category"] = "scheduled_tasks"
+            elif row.get("category") == "protocols":
+                row["category"] = "direct_network_protocols"
+                if row.get("item") == "imap":
+                    row["item"] = "imap_pop3"
+            entries.append(row)
+        return 200, {"audit": entries, "entries": entries}
+    return None
+
+
+# -- data controls ------------------------------------------------------------
+
+def _data_settings_out(sidecar, settings):
+    retention = settings.get("retention") or {}
+    memory_days = _extra_get(sidecar, "memoryRetentionDays", None)
+    return {
+        **settings,
+        "chats_retention_days": retention.get("chat_days") or None,
+        "memory_retention_days": memory_days,
+        "logs_retention_days": retention.get("logs_days") or None,
+        "retention": {
+            **retention,
+            "chats_days": retention.get("chat_days") or None,
+            "memory_days": memory_days,
+            "logs_days": retention.get("logs_days") or None,
+        },
+    }
+
+
+def _data_status_out(sidecar, store):
+    status = store.status()
+    audit = store.audit_log(limit=200)
+    last_export = next((e.get("ts") for e in reversed(audit)
+                        if e.get("event") == "export"), None)
+    last_import = next((e.get("ts") for e in reversed(audit)
+                        if e.get("event") == "import_memory"), None)
+    return {
+        **status,
+        "settings": _data_settings_out(sidecar, status["settings"]),
+        "message": (status.get("telemetry") or {}).get("message", ""),
+        "last_export_at": last_export,
+        "last_import_at": last_import,
+    }
+
+
+def _data_controls_routes(sidecar, method, path, query, body):
+    store = sidecar.data_controls_store()
+    base = "/data-controls"
+    if path == f"{base}/status" and method == "GET":
+        return 200, _data_status_out(sidecar, store)
+    if path == f"{base}/settings" and method == "POST":
+        retention_in = body.get("retention") \
+            if isinstance(body.get("retention"), dict) else {}
+
+        def days(*values):
+            for value in values:
+                if value is None:
+                    continue
+                try:
+                    return max(0, int(value))
+                except (TypeError, ValueError):
+                    raise _RouteError(
+                        "Retention must be a whole number of days, "
+                        "or empty to keep forever.")
+            return 0
+
+        chats_days = days(body.get("chats_retention_days"),
+                          retention_in.get("chats_days"))
+        logs_days = days(body.get("logs_retention_days"),
+                         retention_in.get("logs_days"))
+        memory_days = body.get("memory_retention_days",
+                               retention_in.get("memory_days"))
+        _extra_set(sidecar, "memoryRetentionDays",
+                   days(memory_days) or None)
+        store.update_settings({
+            "share_anonymous_usage": bool(
+                body.get("share_anonymous_usage")),
+            "retention": {
+                "chat_days": chats_days,
+                "logs_days": logs_days,
+                # Setting a limit in the UI means "delete after";
+                # the module only prunes when auto_delete is on.
+                "auto_delete": bool(chats_days or logs_days),
+            },
+        })
+        return 200, _data_status_out(sidecar, store)
+    if path == f"{base}/storage" and method == "GET":
+        summary = store.storage_summary()
+        categories = summary.get("categories") or {}
+        items = []
+        for key, value in categories.items():
+            if not isinstance(value, dict) \
+                    or value.get("bytes") is None:
+                continue  # vault is count-only by design
+            items.append({"id": key, "bytes": value.get("bytes", 0),
+                          "count": value.get("files")})
+        disk_free = disk_total = None
+        try:
+            usage = shutil.disk_usage(sidecar.data_dir)
+            disk_free, disk_total = usage.free, usage.total
+        except OSError:
+            pass
+        return 200, {"items": items,
+                     "total_bytes": summary.get("total_bytes", 0),
+                     "disk_free_bytes": disk_free,
+                     "disk_total_bytes": disk_total,
+                     "data_dir": summary.get("data_dir", "")}
+    if path == f"{base}/export" and method == "POST":
+        result = store.export_information(
+            encrypted=bool(body.get("encrypted")),
+            password=str(body.get("password") or "") or None)
+        result.setdefault("message", "Export ready to download. "
+                                     "Secrets are never included.")
+        return 200, result
+    if path == f"{base}/import-memory" and method == "POST":
+        result = store.import_memory(
+            _s(body.get("filename")) or "memory.txt",
+            str(body.get("content") or ""))
+        result["imported"] = result.get("queued", 0)
+        result.setdefault(
+            "message",
+            f"{result.get('queued', 0)} memory candidate(s) queued "
+            "for your review; nothing was saved directly.")
+        result.pop("candidates", None)
+        return 200, result
+    if path == f"{base}/reset" and method == "POST":
+        scope = _s(body.get("scope")).lower()
+        confirm = _s(body.get("confirm_text"))
+        backup_first = bool(body.get("backup_first"))
+        if scope in ("chats", "memory"):
+            result = store.reset(scope, confirm,
+                                 backup_first=backup_first)
+        elif scope == "all":
+            # Client promise: chats, memory, files and settings.
+            # The vault, keychain/license stay (module scope), which
+            # is safer than a factory wipe the UI never described.
+            result = store.reset(
+                "everything_except_license_credentials", confirm,
+                backup_first=backup_first)
+            result["scope"] = "all"
+            result["message"] = (
+                "Reset complete. Chats, memory, files and settings "
+                "were deleted; your credentials vault and license "
+                "were kept.")
+        elif scope in ("files", "settings"):
+            result = _scoped_reset(sidecar, store, scope, confirm,
+                                   backup_first)
+        else:
+            raise _RouteError(
+                "Reset scope must be chats, memory, files, "
+                "settings or all.")
+        sidecar.reset_lazy_stores()
+        return 200, result
+    return None
+
+
+def _scoped_reset(sidecar, store, scope, confirm, backup_first):
+    """Files-only / settings-only resets, which the module does not
+    model. Same type-to-confirm rule and optional backup first."""
+    if confirm != "RESET":
+        raise _RouteError(
+            "Type RESET exactly to confirm this reset. "
+            "Nothing was deleted.")
+    backup = store.export_information() if backup_first else None
+    deleted = []
+    if scope == "files":
+        for name in ("library", "drawings"):
+            target = sidecar.data_dir / name
+            if target.is_dir():
+                shutil.rmtree(target)
+                deleted.append(name + "/")
+        message = ("Files and documents deleted. Chats, memory "
+                   "and settings stayed.")
+    else:
+        with sidecar._db_lock, sidecar._connect() as conn:
+            conn.execute("DELETE FROM settings")
+        for name in ("permissions.json",):
+            target = sidecar.data_dir / name
+            if target.is_file():
+                target.unlink()
+                deleted.append(name)
+        settings_file = sidecar.data_dir / "data-controls" \
+            / "settings.json"
+        if settings_file.is_file():
+            settings_file.unlink()
+            deleted.append("data-controls/settings.json")
+        message = ("Settings put back to how they started. "
+                   "Your data stayed.")
+    return {"scope": scope, "deleted": deleted, "backup": backup,
+            "message": message}
+
+
+
+# -- connectors catalog -------------------------------------------------------
+
+def _connector_view_out(view):
+    out = dict(view)
+    out.pop("secret_names", None)
+    out["implemented"] = view.get("adapter_status") == "implemented"
+    if not out["implemented"]:
+        out.setdefault(
+            "note",
+            "Setup guide only — no live LocalBotz adapter for this "
+            "service yet. You can save the setup, but LocalBotz will "
+            "not claim a connection it has not checked.")
+    fields = []
+    for field in view.get("fields") or []:
+        if isinstance(field, dict):
+            field = dict(field)
+            field.setdefault("key", field.get("name", ""))
+            field.setdefault(
+                "type", "password" if field.get("secret") else "text")
+            fields.append(field)
+    out["fields"] = fields
+    out["permissions"] = [{
+        "id": "use", "label": "Use this connector",
+        "description": "Whether LocalBotz may use it without asking.",
+        "mode": view.get("permission", "ask"),
+    }]
+    config = view.get("config") or {}
+    out["account_label"] = _s(config.get("email")
+                              or config.get("username")
+                              or config.get("account_id"))
+    return out
+
+
+def _connected_out(view):
+    out = _connector_view_out(view)
+    return {
+        "connector_id": out.get("id", ""),
+        "name": out.get("name", ""),
+        "account_label": out.get("account_label", ""),
+        "status": out.get("status", "connected"),
+        "connected_at": out.get("connected_at"),
+        "last_test_at": out.get("last_test_at"),
+        "last_error": out.get("last_error", ""),
+        "scopes": out.get("scopes", []),
+        "permissions": out.get("permissions", []),
+        "implemented": out.get("implemented", False),
+    }
+
+
+def _connectors_catalog_routes(sidecar, method, path, query, body):
+    store = sidecar.connectors_catalog_store()
+    base = "/connectors-catalog"
+    if path == f"{base}/catalog" and method == "GET":
+        category = query.get("category") or None
+        try:
+            views = store.list_catalog(
+                query=query.get("q") or None, category=category)
+        except ValueError:
+            # Unknown category spelling: fall back to full catalog
+            # rather than failing the page.
+            views = store.list_catalog(query=query.get("q") or None)
+        categories = []
+        for view in views:
+            if view.get("category") not in categories:
+                categories.append(view.get("category"))
+        return 200, {"connectors": [_connector_view_out(v)
+                                    for v in views],
+                     "categories": categories}
+    if path == f"{base}/connected" and method == "GET":
+        views = store.list_catalog(connected=True)
+        return 200, {"connected": [_connected_out(v) for v in views]}
+    if path == f"{base}/connect" and method == "POST":
+        connector_id = _body_id(body, "connector_id", "id")
+        view = store.get(connector_id)
+        field_names = [f.get("name") for f in view.get("fields") or []
+                       if isinstance(f, dict)]
+        fields = dict(body.get("fields") or {}) \
+            if isinstance(body.get("fields"), dict) else {}
+        # Generic client credential inputs -> this connector's field.
+        if _s(body.get("code")):
+            raise _RouteError(
+                "OAuth code exchange is not built yet. Create an "
+                "access token in the provider's developer settings "
+                "and paste it into the token field instead.")
+        for generic, candidates in (
+                ("token", ("access_token", "bot_token",
+                           "integration_token", "page_access_token",
+                           "token")),
+                ("api_key", ("api_key", "secret_key", "consumer_key"))):
+            value = _s(body.get(generic))
+            if value:
+                target = next((c for c in candidates
+                               if c in field_names), None)
+                if target is None:
+                    raise _RouteError(
+                        f"{view.get('name', 'This connector')} has no "
+                        f"{generic.replace('_', ' ')} field; use the "
+                        "fields shown in its setup guide.")
+                fields.setdefault(target, value)
+        payload = {"fields": fields}
+        permissions = body.get("permissions")
+        if isinstance(permissions, dict) and permissions:
+            payload["permission"] = next(iter(permissions.values()))
+        elif _s(body.get("permission")):
+            payload["permission"] = body["permission"]
+        result = store.connect(connector_id, payload)
+        implemented = result.get("adapter_status") == "implemented"
+        return 200, {
+            "ok": True,
+            "message": "Saved. Run Test to verify the connection."
+            if implemented else
+            "Setup saved. There is no live adapter for this "
+            "service yet, so it is not connected.",
+            "connected": _connected_out(result),
+        }
+    if path == f"{base}/test" and method == "POST":
+        result = store.test(_body_id(body, "connector_id", "id"))
+        connector = result.get("connector") or {}
+        return 200, {
+            "ok": bool(result.get("ok")),
+            "message": "Connection works." if result.get("ok")
+            else _s(result.get("error")) or "Connection test failed.",
+            "status_code": result.get("status_code"),
+            "connected": _connected_out(connector) if connector else None,
+        }
+    if path == f"{base}/disconnect" and method == "POST":
+        result = store.disconnect(_body_id(body, "connector_id", "id"))
+        return 200, {"ok": True,
+                     "message": "Disconnected. Saved secrets for "
+                                "this connector were deleted."
+                     if result.get("disconnected")
+                     else "It was not connected.",
+                     "disconnected": bool(result.get("disconnected"))}
+    if path == f"{base}/permission" and method == "POST":
+        connector_id = _body_id(body, "connector_id", "id")
+        # One permission per connector in the module; the client's
+        # permission_id ("use") names that single rule.
+        store.set_permission(connector_id, _s(body.get("mode")).lower())
+        return 200, {"ok": True, "message": "Permission saved.",
+                     "connected": _connected_out(store.get(connector_id))}
+    return None
+
+
+# -- browser agent ------------------------------------------------------------
+
+_BROWSER_PERMISSION_MAP = {
+    "other_devices": "other_devices",
+    "visit_websites": "visit", "visit": "visit",
+    "fill_saved_credentials": "fill_credentials",
+    "fill_credentials": "fill_credentials",
+    "download": "download", "upload": "upload",
+    "background_sync": "background_sync",
+}
+_BROWSER_PERMISSION_CLIENT = {
+    "other_devices": "other_devices", "visit": "visit_websites",
+    "fill_credentials": "fill_saved_credentials",
+    "download": "download", "upload": "upload",
+    "background_sync": "background_sync",
+}
+
+
+def _browser_permissions_out(settings):
+    permissions = settings.get("permissions") or settings
+    return {_BROWSER_PERMISSION_CLIENT.get(key, key): value
+            for key, value in permissions.items()
+            if key in _BROWSER_PERMISSION_CLIENT}
+
+
+def _browser_task_out(task):
+    out = dict(task)
+    steps = []
+    for index, step in enumerate(task.get("steps") or []):
+        if not isinstance(step, dict):
+            continue
+        log_lines = [_s(entry.get("message"))
+                     for entry in step.get("log") or []
+                     if isinstance(entry, dict) and _s(entry.get("message"))]
+        steps.append({
+            "id": str(index), "index": index,
+            "title": _s(step.get("description"))
+            or _s(step.get("action")) or f"Step {index + 1}",
+            "detail": "\n".join(log_lines),
+            "status": step.get("status", ""),
+            "url": step.get("url", ""),
+            "risk": "high" if step.get("action") in (
+                "sign_in", "submit", "payment") else "",
+            "needs_approval": step.get("status") == "needs_approval",
+            "action": step.get("action", ""),
+        })
+    approvals = []
+    pending = task.get("pending_approval")
+    if isinstance(pending, dict) and pending:
+        approvals.append({
+            "step": str(pending.get("step_index", 0)),
+            "title": f"Allow: {_s(pending.get('action')).replace('_', ' ')}?",
+            "detail": _s(pending.get("reason")),
+            "risk": "high" if pending.get("action") in (
+                "sign_in", "submit", "payment") else "",
+            "url": pending.get("url", ""),
+            "domain": pending.get("host", ""),
+        })
+    pages = task.get("pages") or []
+    result = task.get("result")
+    summary = ""
+    if isinstance(result, dict):
+        summary = _s(result.get("summary"))
+    elif isinstance(result, str):
+        summary = result
+    first_url = ""
+    for step in task.get("steps") or []:
+        if isinstance(step, dict) and step.get("url"):
+            first_url = step["url"]
+            break
+    out.update({
+        "prompt": task.get("text", ""),
+        "url": first_url,
+        "current_url": pages[-1].get("url", first_url) if pages
+        else first_url,
+        "title": pages[-1].get("title", "") if pages else "",
+        "steps": steps,
+        "approvals": approvals,
+        "downloads": task.get("downloads") or [],
+        "result": summary,
+        "error": _s(task.get("error")),
+    })
+    out.pop("pending_approval", None)
+    out.pop("upload_path", None)
+    return out
+
+
+def _browser_routes(sidecar, method, path, query, body):
+    store = sidecar.browser_agent_store()
+    base = "/browser"
+    if path == f"{base}/status" and method == "GET":
+        status = store.status()
+        browsers = status.get("browsers") or {}
+        active = status.get("active_tasks") or []
+        current = None
+        if active:
+            try:
+                current = _browser_task_out(store.get_task(active[0]))
+            except Exception:
+                current = None
+        return 200, {
+            "available": True,
+            "running": bool(active),
+            "engine": "LocalBotz fetch engine",
+            "message": "Pages are fetched and read over HTTP(S). "
+                       "This build cannot click, type, submit, pay "
+                       "or upload — steps needing that say so. "
+                       + _s(browsers.get("note")),
+            "current_task_id": active[0] if active else None,
+            "current_url": (current or {}).get("current_url", ""),
+            "downloads": [],
+            "browsers": browsers,
+            "task_count": status.get("task_count", 0),
+            "history_count": status.get("history_count", 0),
+        }
+    if path == f"{base}/permissions" and method == "GET":
+        return 200, {"permissions": _browser_permissions_out(
+            store.get_settings())}
+    if path == f"{base}/permissions" and method == "POST":
+        incoming = {}
+        nested = body.get("permissions")
+        if isinstance(nested, dict):
+            incoming.update(nested)
+        for key, value in body.items():
+            if key not in ("permissions", "key", "decision"):
+                incoming[key] = value
+        if _s(body.get("key")) and _s(body.get("decision")):
+            incoming[_s(body["key"])] = body["decision"]
+        patch = {}
+        for key, value in incoming.items():
+            module_key = _BROWSER_PERMISSION_MAP.get(
+                _s(key).lower())
+            if module_key:
+                patch[module_key] = value
+        settings = store.update_settings(patch)
+        return 200, {"permissions": _browser_permissions_out(settings)}
+    if path == f"{base}/task" and method == "POST":
+        prompt = _s(body.get("prompt") or body.get("text"))
+        url = _s(body.get("url"))
+        if not prompt and not url:
+            raise _RouteError("Describe the browser task first.")
+        task = store.run_task(prompt or f"Open {url}",
+                              urls=[url] if url else None)
+        return 200, {"task": _browser_task_out(task)}
+    if path == f"{base}/task" and method == "GET":
+        return 200, {"task": _browser_task_out(
+            store.get_task(query.get("id", "")))}
+    if path == f"{base}/pause" and method == "POST":
+        return 200, {"task": _browser_task_out(
+            store.pause_task(_body_id(body)))}
+    if path == f"{base}/resume" and method == "POST":
+        return 200, {"task": _browser_task_out(
+            store.resume_task(_body_id(body)))}
+    if path == f"{base}/stop" and method == "POST":
+        return 200, {"task": _browser_task_out(
+            store.stop_task(_body_id(body)))}
+    if path == f"{base}/approve" and method == "POST":
+        task_id = _body_id(body)
+        decision = _s(body.get("decision")).lower()
+        approved = body.get("approved")
+        if decision == "deny" or approved is False:
+            # No per-step deny in the module: denying stops the task
+            # rather than letting the gated step run.
+            task = store.stop_task(task_id)
+            return 200, {"ok": True,
+                         "message": "Step denied; task stopped.",
+                         "task": _browser_task_out(task)}
+        task = store.get_task(task_id)
+        pending = task.get("pending_approval") or {}
+        action = pending.get("action")
+        if not action:
+            try:
+                step = task["steps"][int(body.get("step"))]
+                action = step.get("action")
+            except Exception:
+                action = None
+        return 200, {"ok": True,
+                     "task": _browser_task_out(
+                         store.approve_task(task_id, action=action))}
+    if path == f"{base}/history" and method == "GET":
+        history = store.list_history(limit=100).get("history", [])
+        entries = [{
+            "id": entry.get("task_id") or entry.get("id", ""),
+            "prompt": entry.get("title") or entry.get("url", ""),
+            "url": entry.get("url", ""),
+            "status": entry.get("status", ""),
+            "result": entry.get("status", ""),
+            "time": entry.get("ts"),
+        } for entry in history]
+        return 200, {"history": entries}
+    if path == f"{base}/history/clear" and method == "POST":
+        return 200, store.clear_history()
+    if path == f"{base}/websites" and method == "GET":
+        return 200, store.list_websites()
+    if path == f"{base}/websites" and method == "POST":
+        return 200, store.set_website_permission(
+            _s(body.get("domain") or body.get("host")),
+            _s(body.get("decision")).lower())
+    return None
+
+
+# -- dispatch -----------------------------------------------------------------
+
+_WIRED_PREFIXES = (
+    "/office/", "/library/drawings", "/library/docs/",
+    "/integrations/", "/feed", "/ideas", "/vault/", "/permissions",
+    "/data-controls/", "/connectors-catalog/", "/browser/",
+)
+
+
+def _wired_dispatch(sidecar, method, path, query, body):
+    """Route one wired-feature request. Returns (status, payload)
+    or None when the path is not a wired prefix at all."""
+    if not any(path == prefix.rstrip("/") or path.startswith(prefix)
+               for prefix in _WIRED_PREFIXES):
+        return None
+    try:
+        if path.startswith("/office/billing"):
+            result = _billing_routes(sidecar, method, path, query, body)
+        elif path.startswith("/office/reminders"):
+            result = _reminders_routes(sidecar, method, path, query, body)
+        elif path.startswith("/office/"):
+            result = _office_routes(sidecar, method, path, query, body)
+        elif path.startswith("/library/drawings"):
+            result = _drawings_routes(sidecar, method, path, query, body)
+        elif path.startswith("/library/docs/"):
+            result = _office_docs_routes(
+                sidecar, method, path, query, body)
+        elif path.startswith("/integrations/"):
+            result = _integrations_routes(
+                sidecar, method, path, query, body)
+        elif path == "/feed" or path.startswith("/feed/") \
+                or path == "/ideas" or path.startswith("/ideas/"):
+            result = _feed_ideas_routes(
+                sidecar, method, path, query, body)
+        elif path.startswith("/vault/"):
+            result = _vault_routes(sidecar, method, path, query, body)
+        elif path == "/permissions" \
+                or path.startswith("/permissions/"):
+            result = _permissions_routes(
+                sidecar, method, path, query, body)
+        elif path.startswith("/data-controls/"):
+            result = _data_controls_routes(
+                sidecar, method, path, query, body)
+        elif path.startswith("/connectors-catalog/"):
+            result = _connectors_catalog_routes(
+                sidecar, method, path, query, body)
+        elif path.startswith("/browser/"):
+            result = _browser_routes(sidecar, method, path, query, body)
+        else:
+            result = None
+    except _RouteError as exc:
+        return exc.status, {"error": str(exc)}
+    except KeyError as exc:
+        return 404, {"error": str(exc.args[0]) if exc.args
+                     else "Not found."}
+    except Exception as exc:
+        # Module error classes: billing/drawings carry .status;
+        # vault subclasses carry a code; the rest are ValueError /
+        # plain Exception with user-safe messages.
+        name = exc.__class__.__name__
+        if name in ("BillingError", "DrawingError", "LibraryError"):
+            return int(getattr(exc, "status", 400) or 400), \
+                {"error": str(exc)}
+        if name == "VaultLockedError":
+            return 423, {"error": str(exc)}
+        if name == "VaultAuthError":
+            return 401, {"error": str(exc)}
+        if name == "VaultPermissionError":
+            return 403, {"error": str(exc)}
+        if name == "VaultNotFoundError":
+            return 404, {"error": str(exc)}
+        if name in ("OfficeError", "IntegrationError",
+                    "FeedIdeasError"):
+            return _not_found_status(str(exc)), {"error": str(exc)}
+        if isinstance(exc, (ValueError, TypeError)):
+            return 400, {"error": str(exc)}
+        raise
+    if result is None:
+        return 404, {"error": f"Unknown sidecar route: {path}"}
+    return result
+
+
 def make_handler(sidecar: Sidecar):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -1024,6 +4282,78 @@ def make_handler(sidecar: Sidecar):
                 self.send_header("Access-Control-Allow-Origin", origin)
             self.end_headers()
             self.wfile.write(data)
+
+        def _cors_origin(self) -> None:
+            origin = self.headers.get("Origin", "")
+            if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
+                self.send_header("Access-Control-Allow-Origin", origin)
+
+        def _send_bytes(self, data: bytes, content_type: str,
+                        filename: str = "", headers: dict | None = None,
+                        status: int = 200) -> None:
+            """Binary content with a real content type (library file
+            route). Served inline; the filename is sanitised here as
+            well as in the library, so no header tricks."""
+            safe = "".join(c for c in filename
+                           if c.isalnum() or c in "-_.") or "file"
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Content-Disposition",
+                             f'inline; filename="{safe}"')
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self._cors_origin()
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _send_path_bytes(self, path: str, content_type: str,
+                             filename: str = "",
+                             headers: dict | None = None) -> None:
+            """Stream a file from disk (library media can be large),
+            honouring a single Range request for audio/video seek."""
+            import os as _os
+            size = _os.path.getsize(path)
+            start, end, status = 0, size - 1, 200
+            range_header = self.headers.get("Range", "")
+            if range_header.startswith("bytes=") and size:
+                try:
+                    first, _, last = range_header[6:].partition("-")
+                    if first:
+                        start = int(first)
+                        end = int(last) if last else size - 1
+                    elif last:
+                        start = max(0, size - int(last))
+                    if start > end or start >= size:
+                        raise ValueError
+                    end = min(end, size - 1)
+                    status = 206
+                except ValueError:
+                    start, end, status = 0, size - 1, 200
+            safe = "".join(c for c in filename
+                           if c.isalnum() or c in "-_.") or "file"
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(end - start + 1) if size else "0")
+            self.send_header("Accept-Ranges", "bytes")
+            if status == 206:
+                self.send_header("Content-Range",
+                                 f"bytes {start}-{end}/{size}")
+            self.send_header("Content-Disposition",
+                             f'inline; filename="{safe}"')
+            for name, value in (headers or {}).items():
+                self.send_header(name, value)
+            self._cors_origin()
+            self.end_headers()
+            remaining = end - start + 1 if size else 0
+            with open(path, "rb") as handle:
+                handle.seek(start)
+                while remaining > 0:
+                    chunk = handle.read(min(256 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
 
         def _auth_ok(self) -> bool:
             auth = self.headers.get("Authorization", "")
@@ -1112,8 +4442,41 @@ def make_handler(sidecar: Sidecar):
                     except ValueError as e:
                         return self._send(400, {"error": str(e)})
                     return self._send(202, {"ok": True, "run": "started"})
+                # Inbound integration webhook: authenticated by the
+                # hook's own token, not the sidecar bearer token.
+                if path.startswith("/webhooks/in/") \
+                        and self.command == "POST":
+                    from urllib.parse import parse_qs, urlparse
+
+                    hook_id = path[len("/webhooks/in/"):]
+                    token = (
+                        self.headers.get("X-Webhook-Token")
+                        or parse_qs(urlparse(self.path).query)
+                        .get("token", [""])[0]
+                        or self.headers.get("Authorization", "")
+                        .removeprefix("Bearer ").strip()
+                    )
+                    status, payload = _inbound_webhook(
+                        sidecar, hook_id, token, self._body())
+                    return self._send(status, payload)
                 if not self._auth_ok():
                     return self._send(401, {"error": "Missing or wrong sidecar token."})
+                # Wired feature routes (office, billing, reminders,
+                # drawings/CAD, office docs, integrations, feed &
+                # ideas, vault, permissions, data controls,
+                # connectors catalog, browser agent).
+                if any(path == prefix.rstrip("/")
+                       or path.startswith(prefix)
+                       for prefix in _WIRED_PREFIXES):
+                    from urllib.parse import parse_qs, urlparse
+
+                    query = {key: values[0] for key, values in
+                             parse_qs(urlparse(self.path).query).items()
+                             if values}
+                    body = self._body() if self.command == "POST" else {}
+                    status, payload = _wired_dispatch(
+                        sidecar, self.command, path, query, body)
+                    return self._send(status, payload)
                 if path == "/device":
                     return self._send(200, {
                         "install_id": sidecar.install_id(),
@@ -1720,6 +5083,62 @@ def make_handler(sidecar: Sidecar):
                                      "understood."})
                     return self._send(404, {
                         "error": f"Unknown memory route: {path}"})
+
+                # -- Files & Media Library (Spaces / documents / media) --
+                # Specific paths only: the older /library/plan,
+                # /library/connectors, /library/mcp, /library/skills
+                # routes below keep working untouched.
+                if path in ("/library/spaces", "/library/spaces/update",
+                            "/library/spaces/delete", "/library/items",
+                            "/library/items/add", "/library/items/update",
+                            "/library/items/rename",
+                            "/library/items/delete",
+                            "/library/items/preview", "/library/file",
+                            "/library/podcasts/generate"):
+                    from file_library import LibraryError
+                    from urllib.parse import parse_qs, urlparse
+
+                    lib = sidecar.file_library()
+                    try:
+                        body = self._body() if self.command == "POST" else {}
+                        query = parse_qs(urlparse(self.path).query)
+                        q = lambda name: (query.get(name) or [""])[0]
+                        if path == "/library/spaces" and self.command == "GET":
+                            return self._send(200, lib.list_spaces())
+                        if path == "/library/spaces" and self.command == "POST":
+                            return self._send(200, lib.create_space(body))
+                        if path == "/library/spaces/update" and self.command == "POST":
+                            return self._send(200, lib.update_space(body))
+                        if path == "/library/spaces/delete" and self.command == "POST":
+                            return self._send(200, lib.delete_space(body))
+                        if path == "/library/items" and self.command == "GET":
+                            return self._send(200, lib.list_items(
+                                kind=q("kind"), space=q("space"), q=q("q")))
+                        if path == "/library/items/add" and self.command == "POST":
+                            return self._send(200, lib.add_item(body))
+                        if path == "/library/items/update" and self.command == "POST":
+                            return self._send(200, lib.update_item(body))
+                        if path == "/library/items/rename" and self.command == "POST":
+                            return self._send(200, lib.rename_item(body))
+                        if path == "/library/items/delete" and self.command == "POST":
+                            return self._send(200, lib.delete_item(body))
+                        if path == "/library/items/preview" and self.command == "GET":
+                            return self._send(200, lib.preview_item(q("id")))
+                        if path == "/library/file" and self.command == "GET":
+                            target = lib.file_target(q("id"))
+                            if target["data"] is not None:
+                                return self._send_bytes(
+                                    target["data"], target["content_type"],
+                                    target["filename"], target["headers"])
+                            return self._send_path_bytes(
+                                target["path"], target["content_type"],
+                                target["filename"], target["headers"])
+                        if path == "/library/podcasts/generate" and self.command == "POST":
+                            return self._send(200, lib.generate_podcast(body))
+                    except LibraryError as e:
+                        return self._send(e.status, {"error": str(e)})
+                    return self._send(404, {
+                        "error": f"Unknown library route: {path}"})
 
                 # -- Skills Manager --
                 if path.startswith("/skills-manager/"):

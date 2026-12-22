@@ -154,6 +154,64 @@ export default function Guide() {
       </div>
 
       <div className={section}>
+        <h2 className="section-title">Files &amp; Media Library</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li>The rail has a <strong>Files</strong> section (<strong>Spaces</strong>, <strong>Documents</strong>) and a <strong>Media</strong> section (<strong>Images</strong>, <strong>Videos</strong>, <strong>Podcasts</strong>). The older <strong>Library</strong> screen is unchanged — it is still where connectors, skills and tools live.</li>
+          <li>A <strong>Space</strong> is a named collection for a project or topic. It can point at a folder on this PC and carry a memory scope, skill ids and agent names; its card counts documents, images, videos, podcasts, memories, skills and agents. <strong>Open space</strong> jumps to Documents filtered to that space.</li>
+          <li>Documents, Images, Videos and Podcasts are one library filtered by kind: search, filter by space (All / Unassigned / a space), rename, edit the description, move an item between spaces, copy its path on this PC, or delete it. Items stored by LocalBotz say so; items linked from disk keep their original file untouched when removed.</li>
+          <li>Add a file by picking it (up to 30 MB) or by pasting its full path — the path route has no size limit because the sidecar reads the file straight from disk. Documents preview as Markdown/text, images show as a thumbnail grid, and videos and podcast episodes play in the app. File bytes are fetched from the sidecar with its local token and shown through short-lived blob URLs; nothing is uploaded.</li>
+          <li><strong>Podcasts → Generate from script</strong> turns a script into an episode with your own ElevenLabs or ai33 voice through the provider's official API. Save the key once in Video Kit — the same secret-store key is reused here and is never shown back.</li>
+          <li>The client is <span className={code}>src/lib/fileLibrary.ts</span> (typed calls over <span className={code}>src/lib/sidecar.ts</span>); pages are <span className={code}>src/pages/Spaces.tsx</span> and the shared <span className={code}>src/pages/LibraryItems.tsx</span>. Writes respect <span className={code}>readOnly</span> when the license is not active; browsing, preview and playback keep working.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Office, Quotations, Invoices &amp; Reminders</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li>The <strong>Office</strong> section holds Dashboard, Goals, Meeting Board, Meetings, Tasks, Sales, Quotations, Invoices, Email, Reminders, Office Files and Company Profile. Goals track progress/owner/due date; meeting action items become tasks; sales entries feed reports, charts and CSV export.</li>
+          <li><strong>Quotations</strong> are auto-numbered with items, discount and tax; an accepted quotation converts to an <strong>invoice</strong> in one click, with payments, balance and overdue status. Templates cover general, CCTV/security BOQ, IT services and video production. Exports are print-ready; PDF needs the optional reportlab package, otherwise the app says so and offers HTML print — never a fake PDF.</li>
+          <li><strong>Email</strong> drafts and templates live locally; sending uses your own SMTP settings and inbox reading your own IMAP, with passwords in the secret store only. Nothing is sent without your click.</li>
+          <li><strong>Reminders</strong> support natural-language quick add, repeat and snooze, plus auto-reminders for meetings, tasks, invoices, quotation expiry and goals. The bell in the title bar shows what is due.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Drawings, AutoCAD, Excel &amp; Word</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Drawings</strong> is a canvas with layers, grid, dimensions and symbols — including CCTV cameras with view cones — plus floor-plan, office, CCTV, network and thumbnail templates. Export PNG, SVG or print; CCTV counts can add items to a quotation.</li>
+          <li><strong>AutoCAD:</strong> DXF read/write is built in (lines, polylines, circles, arcs, text, layers, blocks) and opens in AutoCAD, LibreCAD and QCAD. DWG is a proprietary binary format: it converts only through an installed LibreDWG/ODA converter, and the app tells you plainly when none is installed.</li>
+          <li><strong>Excel &amp; Word</strong> open, edit and save real .xlsx/.docx files: sheets, formulas and formatting; headings, lists and tables; templates for letters, proposals and minutes. Agent summarize/clean/draft help always waits for your approval, and saves keep a version backup.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Integrations, CRMs, Webhooks &amp; Connectors</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Integrations</strong> connect CRMs and open tools (HubSpot, Zoho, Odoo, ERPNext, Pipedrive, Nextcloud, WooCommerce, Slack, Telegram, WhatsApp Business and more) through official APIs with your own keys, stored in the secret store and never shown back. Contacts, deals and tasks sync with Office/Sales.</li>
+          <li><strong>Webhooks out</strong> send signed events (quotation, invoice, task, sales, reminder) to n8n, Make, Zapier or any URL, with retries and a delivery log. <strong>Webhooks in</strong> accept a secret-token POST and create a lead, task, reminder or note — keep the token private and do not expose the local port to the internet without a tunnel you trust.</li>
+          <li>The <strong>Connectors</strong> catalog (Available / Connected) covers Gmail, Calendar, Drive, Instagram, Shopify, Stripe and more. Connectors without a finished adapter show an honest setup guide instead of pretending to be connected.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Feed, Ideas &amp; Browser</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Feed</strong> is a local daily briefing built from your goals, tasks, meetings, sales and reminders, plus RSS feeds you add. Summaries are labelled by origin; offline it falls back to a plain list.</li>
+          <li><strong>Ideas</strong> cards carry why, effort, impact and steps. <strong>Run idea</strong> creates the goal, tasks and board cards; save, dismiss or ask for more like it.</li>
+          <li>The <strong>Browser</strong> agent runs website tasks with a step log, pause/takeover and approval before sign-in, submit, download, upload or payment. Downloads land in the Library. It is a fetch-and-extract engine today — sites that need real clicking may need you to take over, and the app says so.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Credentials, Permissions &amp; Data Controls</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Secure Credentials Store</strong> (Settings) keeps site passwords and API keys in an encrypted vault, masked in the UI. Each credential is allow / ask every time / never for agent use; reveal needs re-auth and auto-hides; the audit log records events, never values.</li>
+          <li><strong>Permissions</strong> (Settings) set ask-for-some vs always-ask defaults for actions and web access, with per-connector, website, space, scheduled-task and network-protocol controls. High-risk actions always ask.</li>
+          <li><strong>Data Controls</strong> (Settings): import memory into the review queue, export your information (secrets excluded, encrypted option), retention settings, and selective reset with backup-first confirmation. Anonymous usage sharing is off by default and nothing is sent unless you turn it on.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
         <h2 className="section-title">Run the tests</h2>
         <pre className={pre}>{`npm run build        # TypeScript + frontend bundle (must be clean)
 npm run test:hub     # Creator Hub: providers, aliases, keys, budgets
