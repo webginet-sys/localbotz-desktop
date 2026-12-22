@@ -6,9 +6,17 @@
  */
 import { request } from "./sidecar";
 
+export interface EmployeeAvatar { emoji: string; color: string }
+export interface EmployeeDevice {
+  kind: "auto" | "local" | "cloud-sandbox" | "cloud-host" | "cli";
+  host_id?: string; cli_agent?: string; workspace?: string;
+  status?: string; last_wake_at?: string;
+}
+
 export interface Employee {
   handle: string; name: string; role: string; department: string;
   model: string; status: string; created_at: string;
+  avatar?: EmployeeAvatar; device?: EmployeeDevice;
   tasks_total?: number; tasks_open?: number;
   model_history?: { model: string; at: string; from?: string }[];
   files?: { path: string; size: number }[];
@@ -17,6 +25,8 @@ export interface Employee {
 export interface EmployeeTask {
   code: string; employee: string; type: string; title: string;
   prompt: string; status: string; model: string; answer: string;
+  device?: EmployeeDevice; device_route?: string;
+  device_note?: string;
   error: string; created_at: string; updated_at: string;
   messages: { role: string; content: string; at: string }[];
   files: { name: string; path: string; size: number }[];
@@ -49,6 +59,9 @@ export const employeesApi = {
   setModel: (handle: string, model: string) =>
     post<{ employee: Employee }>("/employees/set-model",
       { handle, model }),
+  deviceStatus: (handle: string) =>
+    get<{ handle: string; device: EmployeeDevice; route: string }>(
+      `/employees/device-status?handle=${encodeURIComponent(handle)}`),
   team: (department: string) =>
     post<{ department: string; created: Employee[];
       skipped_existing: string[] }>("/employees/team",

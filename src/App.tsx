@@ -57,6 +57,8 @@ import Track from "./pages/Track";
 import Fleet from "./pages/Fleet";
 import SuperAgents from "./pages/SuperAgents";
 import Marketplace from "./pages/Marketplace";
+import BuiltinTools from "./pages/BuiltinTools";
+import Workspaces from "./pages/Workspaces";
 import { hub } from "./lib/hub";
 import Settings from "./pages/settings/Settings";
 import {
@@ -382,6 +384,10 @@ export default function App() {
             <Home
               onOpenSessions={() => openView("sessions")}
               onNavigate={openView}
+              onOpenSettings={openSettings}
+              onOpenSession={openSession}
+              license={license}
+              readOnly={readOnly}
             />
           )}
           {activeTab.view === "office3d" && (
@@ -488,16 +494,22 @@ export default function App() {
             <PagePad><MarketingStudio readOnly={readOnly} /></PagePad>
           )}
           {activeTab.view === "employees" && (
-            <PagePad><Employees readOnly={readOnly} /></PagePad>
+            <PagePad><Employees readOnly={readOnly} license={license} /></PagePad>
           )}
           {activeTab.view === "track" && (
             <PagePad><Track readOnly={readOnly} /></PagePad>
           )}
           {activeTab.view === "fleet" && (
-            <PagePad><Fleet readOnly={readOnly} /></PagePad>
+            <PagePad><Fleet readOnly={readOnly} license={license} /></PagePad>
           )}
           {activeTab.view === "superagents" && (
             <PagePad><SuperAgents readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "workspaces" && (
+            <Workspaces readOnly={readOnly} />
+          )}
+          {activeTab.view === "builtintools" && (
+            <PagePad><BuiltinTools readOnly={readOnly} /></PagePad>
           )}
           {activeTab.view === "marketplace" && (
             <PagePad><Marketplace readOnly={readOnly} /></PagePad>

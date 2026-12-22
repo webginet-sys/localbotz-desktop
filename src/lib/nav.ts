@@ -38,6 +38,7 @@ export type ViewId =
   | "fleet"
   | "superagents"
   | "marketplace"
+  | "workspaces"
   | "quotations"
   | "invoices"
   | "email"
@@ -56,6 +57,7 @@ export type ViewId =
   | "appbuilder"
   | "quota"
   | "plugins"
+  | "builtintools"
   | "annotate"
   | "settings";
 
@@ -116,6 +118,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { id: "fleet", label: "Fleet / Agent IDE", icon: "🚀" },
       { id: "superagents", label: "Super-Agents", icon: "🦸" },
       { id: "marketplace", label: "Marketplace", icon: "🛍️" },
+      { id: "workspaces", label: "Workspaces", icon: "🗂️" },
       { id: "quotations", label: "Quotations", icon: "🧾" },
       { id: "invoices", label: "Invoices", icon: "💵" },
       { id: "email", label: "Email", icon: "✉️" },
@@ -172,6 +175,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { id: "teamchat", label: "Team Chat", icon: "👥" },
       { id: "quota", label: "Quota", icon: "📊" },
       { id: "plugins", label: "Plugins", icon: "🧩" },
+      { id: "builtintools", label: "Built-in Tools", icon: "🧰" },
     ],
   },
   {
@@ -206,8 +210,10 @@ export const SETTINGS_PAGES: { id: string; label: string; icon: string }[] = [
 /** Extra LocalBotz settings kept below the main six. */
 export const SETTINGS_PAGES_MORE: { id: string; label: string; icon: string }[] = [
   { id: "appearance", label: "Appearance", icon: "🎨" },
+  { id: "profile", label: "Profile", icon: "🪪" },
   { id: "account", label: "Account", icon: "👤" },
   { id: "models", label: "Models & providers", icon: "🧠" },
+  { id: "service-model", label: "Service model", icon: "🎛️" },
   { id: "notifications", label: "Notifications", icon: "🔔" },
   { id: "memory", label: "Memory", icon: "📝" },
   { id: "environment", label: "Environment", icon: "🧪" },
@@ -218,5 +224,7 @@ export const SETTINGS_PAGES_MORE: { id: string; label: string; icon: string }[] 
   { id: "permissions", label: "Permissions", icon: "🛡️" },
   { id: "data-controls", label: "Data controls", icon: "🔒" },
   { id: "devices", label: "Devices", icon: "💻" },
+  { id: "labels", label: "Labels", icon: "🏷️" },
+  { id: "workspaces", label: "Workspaces", icon: "🗂️" },
   { id: "keyboard", label: "Keyboard shortcuts", icon: "⌨️" },
 ];
