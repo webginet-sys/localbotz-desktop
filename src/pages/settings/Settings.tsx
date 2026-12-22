@@ -19,6 +19,7 @@ import SecureCredentials from "./SecureCredentials";
 import Permissions from "./Permissions";
 import DataControls from "./DataControls";
 import BrowserPermissions from "./BrowserPermissions";
+import PrivacyMasking from "./PrivacyMasking";
 
 /** Settings shell: left nav (General / Chat / Storage / Network /
  * Usage / About first, then the rest of LocalBotz settings),
@@ -73,6 +74,7 @@ export default function Settings({
           <BrowserPermissions readOnly={readOnly} />
         )}
         {page === "credentials" && <SecureCredentials readOnly={readOnly} />}
+        {page === "privacy-masking" && <PrivacyMasking readOnly={readOnly} />}
         {page === "permissions" && <Permissions readOnly={readOnly} />}
         {page === "data-controls" && <DataControls readOnly={readOnly} />}
         {page === "devices" && <Devices />}

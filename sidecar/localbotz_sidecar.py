@@ -123,6 +123,9 @@ class Sidecar:
         self._data_controls_store = None
         self._connectors_catalog_store = None
         self._browser_agent_store = None
+        self._coding_store = None
+        self._plugins_store = None
+        self._feedback_store = None
         # Vault passphrase from a successful unlock, kept in memory
         # only so an encrypted backup can be made with the same
         # passphrase the UI promises ("you need your passphrase to
@@ -417,6 +420,34 @@ class Sidecar:
 
     browser_agent = browser_agent_store
 
+    def coding_store(self):
+        if self._coding_store is None:
+            from coding import CodingStore
+
+            self._coding_store = CodingStore(self.data_dir, sidecar=self)
+        return self._coding_store
+
+    coding = coding_store
+
+    def plugins_store(self):
+        if self._plugins_store is None:
+            from plugins import PluginsStore
+
+            self._plugins_store = PluginsStore(self.data_dir, sidecar=self)
+        return self._plugins_store
+
+    plugins = plugins_store
+
+    def feedback_store(self):
+        if self._feedback_store is None:
+            from feedback import FeedbackStore
+
+            self._feedback_store = FeedbackStore(self.data_dir,
+                                                 sidecar=self)
+        return self._feedback_store
+
+    feedback = feedback_store
+
     def reset_lazy_stores(self) -> None:
         """Drop cached feature stores after a data reset deleted
         their files, so the next request reopens fresh state."""
@@ -431,6 +462,9 @@ class Sidecar:
         self._data_controls_store = None
         self._connectors_catalog_store = None
         self._browser_agent_store = None
+        self._coding_store = None
+        self._plugins_store = None
+        self._feedback_store = None
         self._file_library = None
         self._vault_passphrase = None
 
@@ -4167,12 +4201,312 @@ def _browser_routes(sidecar, method, path, query, body):
     return None
 
 
+# -- coding agent / app builder --------------------------------------------
+
+_STAGE_LABELS = {"context": "Context finder", "planner": "Planner",
+                 "implementer": "Implementer", "reviewer": "Reviewer",
+                 "tester": "Tester"}
+
+
+def _turn_out(turn):
+    out = dict(turn or {})
+    out["stages"] = [{
+        "name": _STAGE_LABELS.get(stage.get("name"), stage.get("name")),
+        "status": "error" if stage.get("error") else "done",
+        "output": stage.get("text") or stage.get("error") or "",
+        "model": stage.get("model"), "tokens": stage.get("tokens"),
+        "cost_usd": stage.get("cost_usd"),
+        "provider": stage.get("provider"),
+        "context_files": stage.get("context_files"),
+    } for stage in out.get("stages") or []]
+    # Contents stay server-side in the stored turn; the UI needs diffs.
+    out["changes"] = [{
+        key: change.get(key) for key in
+        ("path", "language", "is_new", "diff", "additions",
+         "deletions", "status")
+    } for change in out.get("changes") or []]
+    return out
+
+
+def _app_out(store, app):
+    out = dict(app or {})
+    try:
+        out["files"] = store.app_files(out.get("slug"))
+    except Exception:
+        out["files"] = [{"path": f, "size": 0}
+                        for f in out.get("files") or []
+                        if isinstance(f, str)]
+    return out
+
+
+def _coding_routes(sidecar, method, path, query, body):
+    store = sidecar.coding_store()
+    project = _s(body.get("project") or body.get("path"))
+    if path == "/coding/project/open" and method == "POST":
+        opened = store.open_project(project)
+        return 200, {"project": {key: opened.get(key) for key in
+                                 ("path", "name", "is_git", "branch")},
+                     "tree": opened.get("tree") or [],
+                     "file_count": opened.get("file_count"),
+                     "truncated": opened.get("truncated")}
+    if path == "/coding/file/read" and method == "POST":
+        return 200, store.read_file(project, _s(body.get("path")))
+    if path == "/coding/file/write" and method == "POST":
+        result = store.write_file(project, _s(body.get("path")),
+                                  str(body.get("content") or ""))
+        return 200, {"ok": True, **result}
+    if path == "/coding/task" and method == "POST":
+        turn = store.run_task(project, _s(body.get("task")),
+                              model=_s(body.get("model")) or "hub-fast")
+        return 200, {"turn": _turn_out(turn)}
+    if path in ("/coding/turn/accept", "/coding/turn/reject") \
+            and method == "POST":
+        turn_id = _s(body.get("turn_id") or body.get("id"))
+        rel = _s(body.get("path"))
+        accept = path.endswith("/accept")
+        if rel:
+            turn = (store.accept_file if accept
+                    else store.reject_file)(turn_id, rel)
+        else:
+            turn = (store.accept_all if accept
+                    else store.reject_all)(turn_id)
+        return 200, {"turn": _turn_out(turn)}
+    if path == "/coding/turn/undo" and method == "POST":
+        turn = store.undo_turn(_s(body.get("turn_id") or body.get("id")))
+        return 200, {"turn": _turn_out(turn)}
+    if path == "/coding/command" and method == "POST":
+        result = store.run_command(
+            project, _s(body.get("command")),
+            approved=body.get("approved") is True)
+        return 200, {"exit_code": result.get("returncode"),
+                     "output": result.get("output") or "", **result}
+    if path == "/coding/git/status" and method == "POST":
+        try:
+            status = store.git_status(project)
+        except Exception as exc:  # not a git repo yet: empty status
+            return 200, {"branch": None, "files": [], "clean": True,
+                         "diff": "", "note": str(exc)}
+        diff = ""
+        if status.get("is_git"):
+            try:
+                diff = store.git_diff(project).get("diff") or ""
+            except Exception:
+                diff = ""
+        return 200, {"branch": status.get("branch"),
+                     "files": status.get("changed") or [],
+                     "clean": status.get("clean"), "diff": diff}
+    if path == "/coding/git/commit" and method == "POST":
+        result = store.git_commit(
+            project, _s(body.get("message")),
+            approved=body.get("approved") is True)
+        return 200, {"ok": True, **result}
+    if path == "/coding/worktrees/create" and method == "POST":
+        return 200, {"worktree": store.create_worktree(
+            project, _s(body.get("name")))}
+    if path == "/coding/worktrees/list" and method == "POST":
+        compared = {item.get("name"): item
+                    for item in store.compare_worktrees(project)}
+        worktrees = []
+        for item in store.list_worktrees(project):
+            extra = compared.get(item.get("name")) or {}
+            worktrees.append({**item,
+                              "changed_files": extra.get("changed_files"),
+                              "diff_stat": extra.get("stat") or "",
+                              "files": extra.get("files") or []})
+        return 200, {"worktrees": worktrees}
+    if path == "/coding/worktrees/remove" and method == "POST":
+        result = store.remove_worktree(
+            project, _s(body.get("name")),
+            force=body.get("force") is True)
+        return 200, {"ok": True, **result}
+    if path == "/coding/worktrees/merge" and method == "POST":
+        result = store.merge_worktree(
+            project, _s(body.get("name")),
+            approved=body.get("approved") is True)
+        return 200, {"ok": True, "output": str(
+            result.get("output") or ""), **result}
+    if path == "/coding/app/generate" and method == "POST":
+        app = store.generate_app(
+            _s(body.get("name")), _s(body.get("description")),
+            template=_s(body.get("template")) or "static",
+            model=_s(body.get("model")) or None)
+        return 200, {"app": _app_out(store, app)}
+    if path == "/coding/app/list" and method == "GET":
+        return 200, {"apps": [_app_out(store, app)
+                              for app in store.list_apps()]}
+    if path == "/coding/app/read" and method == "POST":
+        return 200, store.read_app_file(_s(body.get("slug")),
+                                        _s(body.get("path")))
+    if path == "/coding/app/write" and method == "POST":
+        result = store.write_app_file(_s(body.get("slug")),
+                                      _s(body.get("path")),
+                                      str(body.get("content") or ""))
+        return 200, {"ok": True, **result}
+    if path == "/coding/app/export" and method == "POST":
+        result = store.export_app_zip(_s(body.get("slug")))
+        return 200, {"zip_path": result.get("path"),
+                     "filename": result.get("filename"), **result}
+    if path == "/coding/app/deploy-guides" and method == "GET":
+        guides = store.deploy_guides(_s(query.get("template"))
+                                     or "static")
+        targets = guides.get("targets") or {}
+        return 200, {"note": guides.get("note"), "guides": [
+            {"id": key, "title": value.get("name") or key,
+             "best_for": value.get("best_for"),
+             "docs_url": value.get("docs_url"),
+             "publish_dir": value.get("publish_dir"),
+             "steps": value.get("steps") or [],
+             "commands": value.get("commands") or []}
+            for key, value in targets.items()]}
+    if path == "/coding/agents/save" and method == "POST":
+        agent = store.save_custom_agent(body.get("agent") or body)
+        return 200, {"ok": True, "agent": agent}
+    if path == "/coding/agents/list" and method == "GET":
+        return 200, {"ok": True, "agents": store.list_custom_agents()}
+    if path == "/coding/agents/delete" and method == "POST":
+        return 200, {"ok": store.delete_custom_agent(
+            _s(body.get("name")))}
+    if path == "/coding/agents/run" and method == "POST":
+        result = store.run_custom_agent(
+            _s(body.get("name")),
+            str(body.get("input") or body.get("input_text") or ""))
+        return 200, {"ok": True, "output": result.get("text") or "",
+                     **result}
+    return None
+
+
+def _plugins_routes(sidecar, method, path, query, body):
+    store = sidecar.plugins_store()
+    if path == "/plugins/list" and method == "GET":
+        return 200, {"plugins": store.list_plugins()}
+    if path == "/plugins/scan" and method == "POST":
+        return 200, store.preview_install(_s(body.get("source")))
+    if path == "/plugins/install" and method == "POST":
+        plugin = store.install(_s(body.get("source")),
+                               approved=body.get("approved") is True,
+                               overwrite=body.get("overwrite") is True)
+        return 200, {"plugin": plugin,
+                     "scan": (plugin or {}).get("scan")}
+    if path == "/plugins/enable" and method == "POST":
+        slug = _s(body.get("slug"))
+        enabled = body.get("enabled") is not False
+        return 200, {"plugin": store.set_enabled(slug, enabled)}
+    if path == "/plugins/remove" and method == "POST":
+        store.remove(_s(body.get("slug")),
+                     confirm=body.get("confirm") is True)
+        return 200, {"ok": True}
+    if path == "/plugins/tool/run" and method == "POST":
+        result = store.run_plugin_tool(
+            _s(body.get("slug")), _s(body.get("tool")),
+            args=body.get("args") if isinstance(body.get("args"), list)
+            else [],
+            approved=body.get("approved") is True)
+        return 200, {"output": (result.get("stdout") or "")
+                     + (result.get("stderr") or ""), **result}
+    if path == "/plugins/page" and method == "POST":
+        return 200, store.get_plugin_page(_s(body.get("slug")),
+                                          _s(body.get("page_id")
+                                             or body.get("page")))
+    return None
+
+
+def _feedback_routes(sidecar, method, path, query, body):
+    store = sidecar.feedback_store()
+    sheet_match = re.fullmatch(r"/feedback/sheets/([^/]+)", path)
+    image_match = re.fullmatch(r"/feedback/pages/([^/]+)/image", path)
+    if path == "/feedback/sheets" and method == "GET":
+        return 200, {"sheets": store.list_sheets()}
+    if path == "/feedback/sheets" and method == "POST":
+        return 200, {"sheet": store.create_sheet(_s(body.get("title")))}
+    if sheet_match and method == "GET":
+        sheet = store.get_sheet(sheet_match.group(1),
+                                include_pages=True)
+        sheet = {**sheet, "pages": sheet.get("pages_detail") or []}
+        return 200, {"sheet": sheet}
+    if path == "/feedback/sheets/delete" and method == "POST":
+        return 200, store.delete_sheet(_s(body.get("sheet_id")))
+    if path == "/feedback/pages" and method == "POST":
+        return 200, {"page": store.add_page(_s(body.get("sheet_id")),
+                                            body)}
+    if path == "/feedback/pages/delete" and method == "POST":
+        return 200, store.delete_page(_s(body.get("page_id")))
+    if path == "/feedback/pages/status" and method == "POST":
+        return 200, {"page": store.set_page_status(
+            _s(body.get("page_id")), _s(body.get("status")))}
+    if path == "/feedback/pages/comment" and method == "POST":
+        page = store.add_group_comment(
+            _s(body.get("page_id")),
+            {"author": _s(body.get("author")) or "You",
+             "text": _s(body.get("text"))})
+        return 200, {"page": page}
+    if image_match and method == "GET":
+        return 200, {"data_url": store.page_image_data_url(
+            image_match.group(1))}
+    if path == "/feedback/annotations" and method == "POST":
+        page_id = _s(body.get("page_id"))
+        annotation = store.add_annotation(
+            page_id, body.get("annotation") or body)
+        return 200, {"annotation": annotation,
+                     "page": store.get_page(page_id)}
+    if path == "/feedback/annotations/update" and method == "POST":
+        page_id = _s(body.get("page_id"))
+        store.update_annotation(page_id,
+                                _s(body.get("annotation_id")),
+                                body.get("changes") or body)
+        return 200, {"page": store.get_page(page_id)}
+    if path == "/feedback/annotations/delete" and method == "POST":
+        page_id = _s(body.get("page_id"))
+        store.delete_annotation(page_id,
+                                _s(body.get("annotation_id")))
+        return 200, {"page": store.get_page(page_id)}
+    if path == "/feedback/change-list" and method == "POST":
+        return 200, store.generate_change_list(
+            sheet_id=_s(body.get("sheet_id")) or None,
+            page_id=_s(body.get("page_id")) or None)
+    if path == "/feedback/send-to-coding" and method == "POST":
+        payload = store.coding_task_payload(
+            sheet_id=_s(body.get("sheet_id")) or None,
+            page_id=_s(body.get("page_id")) or None,
+            project=_s(body.get("project")) or None)
+        result = {"task_text": payload.get("task_text"),
+                  "feedback_json": payload.get("feedback_json"),
+                  "image_paths": payload.get("image_paths")}
+        project = _s(body.get("project"))
+        if project:
+            task = (payload.get("task_text") or "") + (
+                "\n\nStructured feedback JSON:\n"
+                + json.dumps(payload.get("feedback_json"), indent=2))
+            turn = sidecar.coding_store().run_task(
+                project, task,
+                model=_s(body.get("model")) or "hub-quality")
+            result["turn"] = _turn_out(turn)
+        return 200, result
+    if path == "/feedback/export" and method == "POST":
+        result = store.export_package(_s(body.get("sheet_id")))
+        return 200, {"zip_path": result.get("path"),
+                     "filename": result.get("filename"), **result}
+    if path == "/feedback/import" and method == "POST":
+        sheet = store.import_package(
+            {"zip_base64": body.get("zip_base64")})
+        return 200, {"sheet": sheet}
+    if path == "/feedback/mcp" and method == "POST":
+        tool = _s(body.get("tool"))
+        args = body.get("args") or {}
+        if tool == "feedback_list":
+            return 200, {"sheets": store.list_feedback()}
+        if tool == "feedback_get":
+            return 200, store.get_feedback(
+                _s(args.get("sheet_id") or args.get("id")))
+        return 400, {"error": f"Unknown feedback tool: {tool}"}
+    return None
+
+
 # -- dispatch -----------------------------------------------------------------
 
 _WIRED_PREFIXES = (
     "/office/", "/library/drawings", "/library/docs/",
     "/integrations/", "/feed", "/ideas", "/vault/", "/permissions",
-    "/data-controls/", "/connectors-catalog/", "/browser/",
+    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/",
 )
 
 
@@ -4215,6 +4549,12 @@ def _wired_dispatch(sidecar, method, path, query, body):
                 sidecar, method, path, query, body)
         elif path.startswith("/browser/"):
             result = _browser_routes(sidecar, method, path, query, body)
+        elif path.startswith("/coding/"):
+            result = _coding_routes(sidecar, method, path, query, body)
+        elif path.startswith("/plugins/"):
+            result = _plugins_routes(sidecar, method, path, query, body)
+        elif path.startswith("/feedback/"):
+            result = _feedback_routes(sidecar, method, path, query, body)
         else:
             result = None
     except _RouteError as exc:
@@ -4227,7 +4567,8 @@ def _wired_dispatch(sidecar, method, path, query, body):
         # vault subclasses carry a code; the rest are ValueError /
         # plain Exception with user-safe messages.
         name = exc.__class__.__name__
-        if name in ("BillingError", "DrawingError", "LibraryError"):
+        if name in ("BillingError", "DrawingError", "LibraryError",
+                    "FeedbackError"):
             return int(getattr(exc, "status", 400) or 400), \
                 {"error": str(exc)}
         if name == "VaultLockedError":
@@ -4238,7 +4579,7 @@ def _wired_dispatch(sidecar, method, path, query, body):
             return 403, {"error": str(exc)}
         if name == "VaultNotFoundError":
             return 404, {"error": str(exc)}
-        if name in ("OfficeError", "IntegrationError",
+        if name in ("OfficeError", "IntegrationError", "PluginsError",
                     "FeedIdeasError"):
             return _not_found_status(str(exc)), {"error": str(exc)}
         if isinstance(exc, (ValueError, TypeError)):
@@ -4880,6 +5221,20 @@ def make_handler(sidecar: Sidecar):
                                 str(body.get("mcp_path") or "hub/mcp-server.js")))
                         if path == "/connections/disconnect" and self.command == "POST":
                             return self._send(200, conn_mod.disconnect(tool_id))
+                        if path == "/connections/models" and self.command == "GET":
+                            from urllib.parse import parse_qs, urlparse
+                            agent = (parse_qs(urlparse(self.path).query)
+                                     .get("agent") or [""])[0]
+                            result = conn_mod.list_agent_models(agent)
+                            result["current"] = result.get("current_model")
+                            result["choices"] = [
+                                item.get("id") for item in
+                                result.get("available") or []]
+                            return self._send(200, result)
+                        if path == "/connections/model" and self.command == "POST":
+                            agent = str(body.get("agent") or tool_id)
+                            return self._send(200, conn_mod.set_agent_model(
+                                agent, str(body.get("model") or "")))
                     except ValueError as e:
                         return self._send(400, {"error": str(e)})
                     return self._send(404, {"error": f"Unknown connections route: {path}"})

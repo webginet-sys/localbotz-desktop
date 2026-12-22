@@ -223,6 +223,20 @@ const TOOLS = [
       required: ['video'],
     },
   },
+  {
+    name: 'feedback_list',
+    description: 'List visual feedback sheets (annotated screenshots) with page/annotation counts and review status.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'feedback_get',
+    description: 'Get one visual feedback sheet with pages, numbered annotations, coordinates, drag deltas and video timestamps.',
+    inputSchema: {
+      type: 'object',
+      properties: { sheet_id: { type: 'string', description: 'Sheet id from feedback_list' } },
+      required: ['sheet_id'],
+    },
+  },
 ];
 
 async function hubFetch(path, { method = 'GET', body, auth = true } = {}) {
@@ -398,6 +412,16 @@ async function callTool(name, args = {}) {
       if (!args.video) throw new Error('video is required (YouTube URL or video id).');
       const data = await sidecarFetch('/youtube/transcript', { video: args.video, language: args.language });
       return { text: data.text || JSON.stringify(data, null, 2), data };
+    }
+    case 'feedback_list':
+    case 'feedback_get': {
+      const data = await sidecarFetch('/feedback/mcp', { tool: name, args });
+      const text = name === 'feedback_list'
+        ? ((data.sheets || []).length
+          ? data.sheets.map((sh) => `- ${sh.title} (${sh.page_count} pages, ${sh.annotation_count} annotations, ${sh.pending_pages} pending, ${sh.changed_pages} changed) id ${sh.id}`).join('\n')
+          : 'No feedback sheets yet.')
+        : JSON.stringify(data, null, 2);
+      return { text, data };
     }
     default:
       throw new Error(`Unknown tool: ${name}`);

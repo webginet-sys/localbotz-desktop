@@ -213,6 +213,42 @@ export default function Guide() {
       </div>
 
       <div className={section}>
+        <h2 className="section-title">Coding Agent, App Builder, CLI &amp; agent SDK</h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+          <li><strong>Coding Agent</strong> (Create section): open a project folder, browse the file tree, edit with basic syntax highlighting, then describe a task. Five specialized subagents run in order — Context finder, Planner, Implementer, Reviewer, Tester — on your hub aliases (<code>hub-cheap</code>/<code>hub-fast</code>/<code>hub-quality</code>) or the local Engine model. Nothing is written until you accept the diff, file by file; every turn can be undone. Commands/tests and git commits need your explicit approval tick.</li>
+          <li><strong>Parallel agents:</strong> create 2–4 git worktrees (one branch per agent), run a task in each, compare diffs side by side and merge the one you choose. Worktrees live next to your project in <code>.localbotz-worktrees/</code>; removing one keeps its branch.</li>
+          <li><strong>App Builder:</strong> describe a website/app, pick static HTML/CSS/JS or the React template, and get real files with a live preview. Edit by chat with the same diff approval, export a zip, then deploy to your own GitHub Pages, Netlify, Vercel or VPS using the built-in guides — LocalBotz itself hosts nothing.</li>
+          <li><strong>LocalBotz CLI:</strong> in a terminal, <code>localbotz chat</code>, <code>localbotz code</code> (proposal first; <code>--apply</code> writes with backups), <code>localbotz models</code> and <code>localbotz usage</code> talk to your Hub with your own hub key from the environment. Install from the <code>cli/</code> folder — see its README.</li>
+          <li><strong>Custom agents (SDK):</strong> define an agent as JSON — name, model, tools, prompt — in the Coding Agent page or via the API (<code>/coding/agents/save</code>, <code>/coding/agents/list</code>, <code>/coding/agents/run</code>) and MCP. Full reference: <code>docs/agent-sdk.md</code>. Declared tools are guidance for the model; high-risk actions still need your approval.</li>
+          <li>Models are your own official provider API keys or local models only — there is no ad-funded free tier and no pooled logins behind these features.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Privacy masking, routing groups, profiles, quota &amp; plugins</h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+          <li><strong>Privacy masking</strong> (Settings → Privacy masking): when enabled, API keys, tokens, private keys, emails, payment cards and IBANs (checksum-checked) and your custom words/patterns are replaced with placeholders like <code>{"{{EMAIL_1}}"}</code> before the prompt reaches a provider, then restored in the reply — including streaming and tool arguments. Each kind can Mask, Warn or Block; the never-mask list exempts exact values; the log keeps kind/length/first characters only. If masking fails, the request is refused (fail-closed). Use the Try-it tester before turning it on.</li>
+          <li><strong>Routing groups</strong> (Hub page): group provider/models with smart, round-robin, cheapest or fastest ordering and failover. Assign a group to <code>hub-cheap</code>/<code>hub-fast</code>/<code>hub-quality</code> or call it directly as <code>group:&lt;id&gt;</code>.</li>
+          <li><strong>Profiles:</strong> Budget, Focus, Quality or your own saved alias/group setup — Apply switches every agent at once. Editing aliases manually clears the active profile.</li>
+          <li><strong>Provider presets:</strong> DeepSeek, Kimi, GLM, MiniMax, Qwen, Mistral, Groq, Together, Fireworks, SiliconFlow, NVIDIA NIM, xAI, Voyage, Ollama, LM Studio and custom OpenAI/Anthropic-compatible URLs. Presets only fill the official base URL — you add your own API key, and Fetch models lists what your key can use.</li>
+          <li><strong>Any model, any agent</strong> (Connections page): set each connected agent's model; the config change is atomic with a timestamped backup and never touches sign-in/token fields. LocalBotz never reads other tools' sign-in files or keychains, and never pools subscriptions.</li>
+          <li><strong>Quota page:</strong> budget remaining/reset per provider and hub key, usage and cost by model, agent and day.</li>
+          <li><strong>Plugins page:</strong> install from a local folder or GitHub URL — scan first, approve warnings, blocked content is refused. Plugins install disabled; tools run only when enabled and approved per call.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Annotate — visual feedback</h2>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+          <li>Import or paste a screenshot (desktop capture is not built in — import/paste only), or pause a video and annotate the frame; the timestamp is saved with the page.</li>
+          <li>Tools: point, box, circle, arrow, text and drag-to-move. Dragging records before/after position and size, so the delta ("move right 15%, widen by 10%") is part of the feedback. Annotations are numbered, commented and stored separately from the original image.</li>
+          <li>Group up to 64 pages into a project sheet with group comments and a review loop: pending → done, or changed pages come back for re-review only.</li>
+          <li>Generate the change list to preview exactly what the agent will be told (editable plain text with coordinates, deltas and timestamps), then Send to Coding Agent with your project folder — it becomes a normal coding turn with diff approval. Mark pages done when the fix lands.</li>
+          <li>Export a feedback package (JSON + images zip) to share, import one back, or let agents read sheets over MCP with <code>feedback_list</code> / <code>feedback_get</code>.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
         <h2 className="section-title">Run the tests</h2>
         <pre className={pre}>{`npm run build        # TypeScript + frontend bundle (must be clean)
 npm run test:hub     # Creator Hub: providers, aliases, keys, budgets

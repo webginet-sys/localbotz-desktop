@@ -45,6 +45,11 @@ import Ideas from "./pages/Ideas";
 import Integrations from "./pages/Integrations";
 import ConnectorsCatalog from "./pages/ConnectorsCatalog";
 import BrowserAgent from "./pages/BrowserAgent";
+import CodingAgent from "./pages/CodingAgent";
+import AppBuilder from "./pages/AppBuilder";
+import Quota from "./pages/Quota";
+import Plugins from "./pages/Plugins";
+import Annotate from "./pages/Annotate";
 import { hub } from "./lib/hub";
 import Settings from "./pages/settings/Settings";
 import {
@@ -459,7 +464,22 @@ export default function App() {
           {activeTab.view === "teamchat" && (
             <TeamChat readOnly={readOnly} />
           )}
+          {activeTab.view === "quota" && (
+            <PagePad><Quota readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "plugins" && (
+            <PagePad><Plugins readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "annotate" && (
+            <PagePad><Annotate readOnly={readOnly} /></PagePad>
+          )}
           {activeTab.view === "canvas" && <Canvas readOnly={readOnly} />}
+          {activeTab.view === "coding" && (
+            <PagePad><CodingAgent readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "appbuilder" && (
+            <PagePad><AppBuilder readOnly={readOnly} /></PagePad>
+          )}
           {activeTab.view === "notebook" && (
             <Notebook readOnly={readOnly} />
           )}

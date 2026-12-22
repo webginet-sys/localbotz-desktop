@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { sidecar, type ConnectionTool } from "../lib/sidecar";
-import { getHubInfo, hub } from "../lib/hub";
+import { getHubInfo, hub, HUB_ALIASES } from "../lib/hub";
+import { gateway, type RoutingGroup } from "../lib/gateway";
 
 /** Connections — connect installed coding agents to Creator Hub.
  * Connect shows exactly what will change first, creates a dedicated
@@ -15,6 +16,15 @@ export default function Connections({ readOnly }: { readOnly: boolean }) {
   const [busy, setBusy] = useState("");
   const [alias, setAlias] = useState("hub-quality");
   const [budget, setBudget] = useState(0);
+  // Per-agent model choice (Phase 2C): current model + choices from
+  // the sidecar, routing groups from the hub, custom text allowed.
+  const [groups, setGroups] = useState<RoutingGroup[]>([]);
+  const [agentModels, setAgentModels] = useState<
+    Record<string, { current: string | null; choices: string[] }>
+  >({});
+  const [modelChoice, setModelChoice] = useState<Record<string, string>>({});
+  const [customModel, setCustomModel] = useState<Record<string, string>>({});
+  const [modelResult, setModelResult] = useState<Record<string, string>>({});
   const [preview, setPreview] = useState<{
     tool: ConnectionTool;
     changes: string[];
@@ -27,6 +37,25 @@ export default function Connections({ readOnly }: { readOnly: boolean }) {
       const r = await sidecar.connections();
       setTools(r.tools);
       setError("");
+      // Routing groups + each installed agent's current model.
+      // Failures here only empty the pickers; detection still worked.
+      gateway
+        .routingGroups()
+        .then((g) => setGroups(g.groups))
+        .catch(() => setGroups([]));
+      for (const tool of r.tools.filter((t) => t.installed)) {
+        gateway
+          .agentModels(tool.id)
+          .then((m) => {
+            setAgentModels((v) => ({
+              ...v,
+              [tool.id]: { current: m.current, choices: m.choices ?? [] },
+            }));
+            if (m.current)
+              setModelChoice((v) => (v[tool.id] ? v : { ...v, [tool.id]: m.current! }));
+          })
+          .catch(() => null);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -94,14 +123,64 @@ export default function Connections({ readOnly }: { readOnly: boolean }) {
     }
   };
 
+
+  const setModel = async (tool: ConnectionTool) => {
+    const choice = modelChoice[tool.id] ?? "";
+    const model = (choice === "__custom" ? customModel[tool.id] ?? "" : choice).trim();
+    if (!model) return;
+    setBusy(`model:${tool.id}`);
+    setNotice("");
+    try {
+      const r = await gateway.setAgentModel(tool.id, model);
+      setAgentModels((v) => ({
+        ...v,
+        [tool.id]: { current: r.model, choices: v[tool.id]?.choices ?? [] },
+      }));
+      setModelResult((v) => ({
+        ...v,
+        [tool.id]:
+          `${tool.name} now uses ${r.model}` +
+          (r.previous ? ` (was ${r.previous})` : "") +
+          "." +
+          (r.backup_path ? ` Config backup: ${r.backup_path}.` : "") +
+          (r.config_path ? ` Config: ${r.config_path}.` : "") +
+          " Only the model entry changed — the tool's own sign-in was not read or touched.",
+      }));
+    } catch (e) {
+      setModelResult((v) => ({ ...v, [tool.id]: (e as Error).message }));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  /** Dropdown options for one agent: hub aliases, routing groups,
+   * sidecar-reported choices, its current model, then custom text. */
+  const modelOptions = (tool: ConnectionTool): { value: string; label: string }[] => {
+    const seen = new Set<string>();
+    const options: { value: string; label: string }[] = [];
+    const add = (value: string, label: string) => {
+      if (value && !seen.has(value)) {
+        seen.add(value);
+        options.push({ value, label });
+      }
+    };
+    for (const a of HUB_ALIASES) add(a.id, `${a.id} — ${a.hint}`);
+    for (const g of groups) add(g.name, `${g.name} (routing group)`);
+    for (const c of agentModels[tool.id]?.choices ?? []) add(c, c);
+    const current = agentModels[tool.id]?.current;
+    if (current) add(current, `${current} (current)`);
+    return options;
+  };
+
   const installed = tools.filter((t) => t.installed);
   const notInstalled = tools.filter((t) => !t.installed);
 
   const row = (tool: ConnectionTool) => (
     <div
       key={tool.id}
-      className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-3 first:border-t-0 dark:border-slate-800"
+      className="border-t border-gray-100 px-4 py-3 first:border-t-0 dark:border-slate-800"
     >
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <div className="flex items-center gap-3">
         <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gray-900 text-base font-bold text-white dark:bg-slate-700">
           {tool.name.slice(0, 1)}
@@ -152,6 +231,68 @@ export default function Connections({ readOnly }: { readOnly: boolean }) {
           )
         )}
       </div>
+    </div>
+    {tool.installed && (
+      <div className="mt-3 ml-14 flex flex-wrap items-end gap-2">
+        <label className="text-sm">
+          <span className="mb-1 block text-xs text-gray-500">
+            Model for {tool.name}
+            {agentModels[tool.id]?.current
+              ? ` (now: ${agentModels[tool.id].current})`
+              : ""}
+          </span>
+          <select
+            className="rounded-md border border-gray-300 bg-transparent px-2 py-1.5 dark:border-slate-600"
+            aria-label={`Model for ${tool.name}`}
+            disabled={readOnly}
+            value={modelChoice[tool.id] ?? ""}
+            onChange={(e) =>
+              setModelChoice((v) => ({ ...v, [tool.id]: e.target.value }))
+            }
+          >
+            <option value="">Choose a model…</option>
+            {modelOptions(tool).map((o) => (
+              <option key={o.value} value={o.value}>{o.label}</option>
+            ))}
+            <option value="__custom">Custom model name…</option>
+          </select>
+        </label>
+        {modelChoice[tool.id] === "__custom" && (
+          <input
+            className="w-56 rounded-md border border-gray-300 bg-transparent px-2 py-1.5 text-sm dark:border-slate-600"
+            aria-label={`Custom model for ${tool.name}`}
+            placeholder="Model, alias or group name"
+            disabled={readOnly}
+            value={customModel[tool.id] ?? ""}
+            onChange={(e) =>
+              setCustomModel((v) => ({ ...v, [tool.id]: e.target.value }))
+            }
+          />
+        )}
+        <button
+          className="btn-ghost !py-1.5 text-sm"
+          disabled={
+            readOnly ||
+            busy === `model:${tool.id}` ||
+            !(modelChoice[tool.id] === "__custom"
+              ? (customModel[tool.id] ?? "").trim()
+              : modelChoice[tool.id])
+          }
+          onClick={() => void setModel(tool)}
+        >
+          {busy === `model:${tool.id}` ? "Setting…" : "Set model"}
+        </button>
+        <p className="w-full text-xs text-gray-500">
+          A backup of the config file is saved first. Only the model entry
+          changes — {tool.name}&rsquo;s own sign-in is never read or touched.
+        </p>
+        {modelResult[tool.id] && (
+          <p className="w-full rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900 dark:bg-teal-950 dark:text-teal-100">
+            {modelResult[tool.id]}
+          </p>
+        )}
+      </div>
+    )}
     </div>
   );
 

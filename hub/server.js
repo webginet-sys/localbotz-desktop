@@ -18,6 +18,18 @@ const {
 } = require('./src/cryptoUtil');
 const { licenseState, verifyLicenseKey, deviceFingerprint } = require('./src/license');
 const { normalizeUsage, estimateUsage, aggregateUsage } = require('./src/usageStats');
+const {
+  MASK_KINDS, MASK_MODES, normalizeMaskingSettings, createMasker, maskText,
+  maskDeep, restoreDeep, restoreText, createStreamRestorer, createSseRestorer,
+  maskingLogEntries,
+} = require('./src/masking');
+const {
+  PROVIDER_PRESETS, providerPreset, isLocalProviderType, isAnthropicStyleType,
+  providerPresetsList, parseModelsResponse,
+  validateRoutingGroup, resolveRoutes, modelAllowedForKey,
+  cleanAliases, cleanAliasGroups, validateProfile, applyProfileToState,
+  buildQuotaAggregates,
+} = require('./src/gateway');
 
 const PORT = Number(process.env.PORT || 8787);
 const HOST = process.env.HOST || '127.0.0.1';
@@ -47,16 +59,12 @@ function mergedPlan() {
   return PLAN_LIMITS[plan] ? plan : 'free';
 }
 
-const PROVIDER_DEFAULTS = {
-  anthropic: 'https://api.anthropic.com',
-  openai: 'https://api.openai.com/v1',
-  openrouter: 'https://openrouter.ai/api/v1',
-  gemini: 'https://generativelanguage.googleapis.com/v1beta/openai',
-  ollama: 'http://localhost:11434/v1',
-  magnitude: 'http://127.0.0.1:10100/inference/v1',
-  'localbotz-engine': 'http://127.0.0.1:18721/engine/v1',
-  custom: '',
-};
+// Provider presets (phase 2A): official API endpoints + local runtimes
+// only. Legacy type "custom" still works (= custom-openai).
+const PROVIDER_DEFAULTS = Object.fromEntries(
+  Object.values(PROVIDER_PRESETS).map((preset) => [preset.type, preset.baseUrl]),
+);
+PROVIDER_DEFAULTS.custom = '';
 const ROLES = ['admin', 'coder', 'video', 'office'];
 
 const store = new Store(DATA_DIR);
@@ -214,7 +222,7 @@ function validPrice(v) {
 // Returns null when prices are not set or the provider returned no usage.
 function estimateCostUsd(provider, usage) {
   if (!provider || !usage) return null;
-  if (provider.type === 'magnitude' || provider.type === 'ollama' || provider.type === 'localbotz-engine') return 0; // local inference: no token cost
+  if (isLocalProviderType(provider.type)) return 0; // local inference: no token cost
   const inPrice = Number(provider.priceInputPer1M || 0);
   const outPrice = Number(provider.priceOutputPer1M || 0);
   if (!inPrice && !outPrice) return null;
@@ -299,7 +307,7 @@ function providerBudget(provider) {
 
 function providerHeaders(provider) {
   const headers = { 'Content-Type': 'application/json', 'X-Creator-Hub': '1' };
-  if (provider.type === 'anthropic') {
+  if (isAnthropicStyleType(provider.type)) {
     // Official Anthropic Messages API auth (not Bearer).
     if (provider.apiKeyEnc) headers['x-api-key'] = decryptSecret(masterKey, provider.apiKeyEnc);
     headers['anthropic-version'] = '2023-06-01';
@@ -395,8 +403,10 @@ function hubKeyError(hubKey) {
 }
 
 function aliasAccessError(hubKey, alias, { countPendingJobs = false } = {}) {
-  if (hubKey.allowedAliases && hubKey.allowedAliases.length > 0 && !hubKey.allowedAliases.includes(alias)) {
-    return { status: 403, code: 'alias_not_allowed', message: `Hub key "${hubKey.name}" is not allowed to use model alias "${alias}".` };
+  // Peek only: round-robin cursor advances in executeChat, not here.
+  const resolved = resolveRoutes(store.state, alias);
+  if (!modelAllowedForKey(hubKey, resolved)) {
+    return { status: 403, code: 'alias_not_allowed', message: `Hub key "${hubKey.name}" is not allowed to use model "${alias}".` };
   }
   if (hubKey.monthlyRequestBudget > 0) {
     let used = requestsThisMonth(hubKey.id);
@@ -409,16 +419,15 @@ function aliasAccessError(hubKey, alias, { countPendingJobs = false } = {}) {
       return { status: 429, code: 'hub_budget_exceeded', message: `Monthly request budget (${hubKey.monthlyRequestBudget}) reached for "${hubKey.name}". Ask your admin to raise it.` };
     }
   }
-  const routes = store.state.aliases[alias];
-  if (!routes || routes.length === 0) {
-    return { status: 404, code: 'unknown_alias', message: `No routes configured for alias "${alias}". Admin: add a provider route for this alias in the dashboard.` };
+  if (!resolved.routes || resolved.routes.length === 0) {
+    return { status: 404, code: 'unknown_alias', message: `No routes configured for model "${alias}". Admin: add a provider route or routing group for it in the dashboard.` };
   }
   return null;
 }
 
 // Translate an Anthropic SSE stream into OpenAI-style chunks on res.
 // Returns { usage, ttftMs, text } — ttftMs = time to first content token.
-async function pipeAnthropicStream(upstream, res, alias, startedAt = Date.now()) {
+async function pipeAnthropicStream(upstream, res, alias, startedAt = Date.now(), restorer = null) {
   let inputTokens = 0;
   let outputTokens = 0;
   let cachedTokens = 0;
@@ -445,8 +454,9 @@ async function pipeAnthropicStream(upstream, res, alias, startedAt = Date.now())
       cachedTokens = ev.message.usage.cache_read_input_tokens || 0;
     } else if (ev.type === 'content_block_delta' && ev.delta && ev.delta.type === 'text_delta') {
       if (ttftMs === null && ev.delta.text) ttftMs = Date.now() - startedAt;
-      text += ev.delta.text || '';
-      chunk({ content: ev.delta.text || '' });
+      const piece = restorer ? restorer.push(ev.delta.text || '') : (ev.delta.text || '');
+      text += piece;
+      if (piece) chunk({ content: piece });
     } else if (ev.type === 'message_delta') {
       if (ev.usage) outputTokens = ev.usage.output_tokens || outputTokens;
       const finish = { end_turn: 'stop', stop_sequence: 'stop', max_tokens: 'length' }[ev.delta && ev.delta.stop_reason];
@@ -466,6 +476,10 @@ async function pipeAnthropicStream(upstream, res, alias, startedAt = Date.now())
     }
     if (buffer.trim()) handleEvent(buffer);
   } catch { /* client or upstream dropped */ }
+  if (restorer) {
+    const tail = restorer.flush();
+    if (tail) { text += tail; chunk({ content: tail }); }
+  }
   res.write('data: [DONE]\n\n');
   res.end();
   return { usage: { prompt_tokens: inputTokens, completion_tokens: outputTokens, total_tokens: inputTokens + outputTokens, cached_tokens: cachedTokens }, ttftMs, text };
@@ -482,7 +496,39 @@ async function executeChat(hubKey, body, { streamRes = null, checkBudget = true 
   if (accessErr && (checkBudget || accessErr.code !== 'hub_budget_exceeded')) {
     return { status: accessErr.status, json: { error: { code: accessErr.code, message: accessErr.message, type: 'creator_hub_error' } } };
   }
-  const routes = store.state.aliases[alias];
+  // Resolve alias / alias-group / "group:<id>" to ordered routes.
+  // Round-robin cursor advances once per request and is persisted.
+  const resolved = resolveRoutes(store.state, alias, { advanceRoundRobin: true });
+  const routes = resolved.routes;
+  if (resolved.group && resolved.nextCursor !== null) {
+    resolved.group.cursor = resolved.nextCursor;
+    store.save();
+  }
+  // Privacy masking (phase 2A): mask a copy of the messages before
+  // any provider sees them; restore placeholders in the reply.
+  // Fail-closed: masking enabled + masking error = refuse, no call.
+  let masker = null;
+  let effectiveBody = body;
+  const maskingSettings = store.state.settings && store.state.settings.masking;
+  if (maskingSettings && maskingSettings.enabled) {
+    try {
+      masker = createMasker(maskingSettings);
+      effectiveBody = { ...body, messages: maskDeep(body.messages || [], masker) };
+    } catch (err) {
+      return { status: 500, json: { error: { code: 'masking_failed', message: `Privacy masking failed, request refused without calling a provider: ${err.message}`, type: 'creator_hub_error' } } };
+    }
+    if (masker.found.length) {
+      store.state.maskingLog = (store.state.maskingLog || [])
+        .concat(maskingLogEntries(masker.found, { alias, hubKeyName: hubKey.name }))
+        .slice(-200);
+      store.save();
+    }
+    if (masker.blocked.length) {
+      const kinds = masker.blocked;
+      return { status: 400, json: { error: { code: 'privacy_blocked', message: `Request blocked by privacy masking: it contains ${kinds.join(', ')} (block mode). Remove it and retry.`, kinds, type: 'creator_hub_error' } } };
+    }
+    if (masker.map.size === 0) masker = null; // nothing to restore
+  }
   const now = Date.now();
   const attempts = [];
   let lastError = null;
@@ -508,13 +554,13 @@ async function executeChat(hubKey, body, { streamRes = null, checkBudget = true 
       continue;
     }
 
-    const isAnthropic = provider.type === 'anthropic';
+    const isAnthropic = isAnthropicStyleType(provider.type);
     const url = isAnthropic
       ? anthropicMessagesUrl(provider)
       : `${provider.baseUrl.replace(/\/$/, '')}/chat/completions`;
     const upstreamBody = isAnthropic
-      ? toAnthropicBody(body, route.model)
-      : { ...body, model: route.model };
+      ? toAnthropicBody(effectiveBody, route.model)
+      : { ...effectiveBody, model: route.model };
     let upstream;
     try {
       upstream = await fetch(url, {
@@ -562,7 +608,8 @@ async function executeChat(hubKey, body, { streamRes = null, checkBudget = true 
       let ttftMs = null;
       let streamedText = '';
       if (isAnthropic) {
-        const captured = await pipeAnthropicStream(upstream, streamRes, alias, started);
+        const captured = await pipeAnthropicStream(upstream, streamRes, alias, started,
+          masker ? createStreamRestorer(masker.map) : null);
         usage = captured.usage;
         ttftMs = captured.ttftMs;
         streamedText = captured.text;
@@ -588,12 +635,22 @@ async function executeChat(hubKey, body, { streamRes = null, checkBudget = true 
             }
           }
         };
+        // With placeholders to restore, SSE events are rewritten
+        // (split placeholders buffered per delta stream); otherwise
+        // bytes pass through untouched exactly as before.
+        const sseRestorer = masker ? createSseRestorer(masker.map) : null;
         try {
           for (;;) {
             const { done, value } = await reader.read();
             if (done) break;
-            streamRes.write(Buffer.from(value));
-            buffer += decoder.decode(value, { stream: true });
+            const textChunk = decoder.decode(value, { stream: true });
+            if (sseRestorer) {
+              const rewritten = sseRestorer.push(textChunk);
+              if (rewritten) streamRes.write(rewritten);
+            } else {
+              streamRes.write(Buffer.from(value));
+            }
+            buffer += textChunk;
             let idx;
             while ((idx = buffer.indexOf('\n\n')) >= 0) {
               tap(buffer.slice(0, idx));
@@ -601,11 +658,16 @@ async function executeChat(hubKey, body, { streamRes = null, checkBudget = true 
             }
           }
           if (buffer.trim()) tap(buffer);
+          if (sseRestorer) {
+            const tail = sseRestorer.flush();
+            if (tail) streamRes.write(tail);
+          }
         } catch { /* client or upstream dropped */ }
         streamRes.end();
+        if (masker) streamedText = restoreText(streamedText, masker.map);
       }
       const usageEstimated = !normalizeUsage(usage);
-      if (usageEstimated) usage = estimateUsage(promptText(body), streamedText);
+      if (usageEstimated) usage = estimateUsage(promptText(effectiveBody), streamedText);
       recordUsage({
         ...baseUsage, streamed: true, usage, usageEstimated,
         ttftMs, durationMs: Date.now() - started,
@@ -619,11 +681,14 @@ async function executeChat(hubKey, body, { streamRes = null, checkBudget = true 
 
     if (isAnthropic) {
       if (upstream.ok && parsed) {
-        const converted = fromAnthropicResponse(parsed, alias);
+        const converted = masker
+          ? restoreDeep(fromAnthropicResponse(parsed, alias), masker.map)
+          : fromAnthropicResponse(parsed, alias);
         recordUsage({ ...baseUsage, streamed: false, usage: converted.usage, durationMs: Date.now() - started }, provider);
         return { status: 200, json: converted, providerName: provider.name, model: route.model };
       }
-      const message = (parsed && parsed.error && parsed.error.message) || text.slice(0, 300) || `HTTP ${upstream.status}`;
+      const rawMessage = (parsed && parsed.error && parsed.error.message) || text.slice(0, 300) || `HTTP ${upstream.status}`;
+      const message = masker ? restoreText(rawMessage, masker.map) : rawMessage;
       recordUsage({ ...baseUsage, streamed: false, usage: null }, provider);
       return {
         status: upstream.status,
@@ -637,17 +702,28 @@ async function executeChat(hubKey, body, { streamRes = null, checkBudget = true 
     if (upstream.ok && !normalizeUsage(usage)) {
       const content = parsed && parsed.choices && parsed.choices[0]
         && parsed.choices[0].message ? textFromContent(parsed.choices[0].message.content) : '';
-      usage = estimateUsage(promptText(body), content);
+      usage = estimateUsage(promptText(effectiveBody), content);
       usageEstimated = Boolean(usage);
     }
     recordUsage({
       ...baseUsage, streamed: false, usage, usageEstimated,
       durationMs: Date.now() - started,
     }, provider);
+    // Restore placeholders in content + tool-call arguments.
+    let outText = text;
+    let outJson = parsed;
+    if (masker) {
+      if (parsed) {
+        outJson = restoreDeep(parsed, masker.map);
+        outText = JSON.stringify(outJson);
+      } else {
+        outText = restoreText(text, masker.map);
+      }
+    }
     return {
       status: upstream.status,
-      text,
-      json: parsed,
+      text: outText,
+      json: outJson,
       contentType: upstream.headers.get('content-type') || 'application/json',
       providerName: provider.name,
       model: route.model,
@@ -843,14 +919,22 @@ function runDoctor() {
         h.lastError || 'Unknown error.',
         'Test the provider; if it keeps failing, check the API key and billing/quota on the provider website.');
     }
-    if (p.enabled && p.type !== 'magnitude' && p.type !== 'ollama' && !Number(p.priceInputPer1M || 0) && !Number(p.priceOutputPer1M || 0)) {
+    if (p.enabled && !isLocalProviderType(p.type) && !Number(p.priceInputPer1M || 0) && !Number(p.priceOutputPer1M || 0)) {
       add('info', 'provider_no_prices', `No prices set for "${p.name}"`,
         'Estimated cost for this provider will show as $0 / unknown.',
         'Optional: set USD per 1M input/output tokens on the provider card (Prices button).');
     }
   }
 
+  for (const group of store.state.routingGroups || []) {
+    if (!group.members || group.members.length === 0) {
+      add('warning', 'group_no_members', `Routing group "${group.name}" has no members`,
+        'Aliases assigned to it (and group: requests) will fail until members are added.',
+        'Routing groups section: add at least one provider + model member (two = failover).');
+    }
+  }
   for (const [alias, routes] of Object.entries(store.state.aliases)) {
+    if (store.state.aliasGroups && store.state.aliasGroups[alias]) continue; // group assignment serves this alias
     if (!routes || routes.length === 0) {
       add('warning', 'alias_no_routes', `Alias "${alias}" has no routes`,
         'Employees asking for this model will get an error.',
@@ -1026,13 +1110,14 @@ async function handleAdmin(req, res, url) {
   if (p === '/api/admin/providers' && req.method === 'POST') {
     const body = await readJsonBody(req).catch(() => ({}));
     const type = PROVIDER_DEFAULTS.hasOwnProperty(body.type) ? body.type : 'custom';
+    const preset = providerPreset(type);
     const baseUrl = String(body.baseUrl || PROVIDER_DEFAULTS[type] || '').replace(/\/$/, '');
     if (!body.name || !baseUrl) return sendError(res, 400, 'bad_request', 'Provider needs a name and a base URL.');
-    if (type !== 'ollama' && type !== 'magnitude' && type !== 'localbotz-engine' && !body.apiKey) {
-      return sendError(res, 400, 'bad_request', 'This provider type needs an official API key (local Ollama/Magnitude are the exceptions; Magnitude only needs its network key when reached from another machine).');
+    if (preset && preset.keyRequired && !body.apiKey) {
+      return sendError(res, 400, 'bad_request', `${preset.label} needs an official API key. Local providers (Ollama, LM Studio, Magnitude, LocalBotz Engine) and custom endpoints may omit it.`);
     }
-    if (MERGED && !currentLicense().cloudProviders && type !== 'ollama' && type !== 'magnitude' && type !== 'localbotz-engine') {
-      return sendError(res, 403, 'plan_limit', 'Cloud providers need LocalBotz Pro or Team. Free includes local providers (Ollama, Magnitude). Upgrade in LocalBotz, or add a local provider.');
+    if (MERGED && !currentLicense().cloudProviders && !isLocalProviderType(type)) {
+      return sendError(res, 403, 'plan_limit', 'Cloud providers need LocalBotz Pro or Team. Free includes local providers (Ollama, LM Studio, Magnitude, LocalBotz Engine). Upgrade in LocalBotz, or add a local provider.');
     }
     const priceInputPer1M = validPrice(body.priceInputPer1M);
     const priceOutputPer1M = validPrice(body.priceOutputPer1M);
@@ -1054,15 +1139,15 @@ async function handleAdmin(req, res, url) {
     return sendJson(res, 201, { provider: publicProvider(provider) });
   }
 
-  const provMatch = p.match(/^\/api\/admin\/providers\/([^/]+)(\/test)?$/);
+  const provMatch = p.match(/^\/api\/admin\/providers\/([^/]+)(\/test|\/models)?$/);
   if (provMatch) {
     const provider = store.state.providers.find((x) => x.id === provMatch[1]);
     if (!provider) return sendError(res, 404, 'not_found', 'Provider not found.');
     if (provMatch[2] === '/test' && req.method === 'POST') {
       try {
-        const modelsUrl = provider.type === 'anthropic'
+        const modelsUrl = isAnthropicStyleType(provider.type)
           ? `${provider.baseUrl.replace(/\/$/, '').replace(/\/v1$/, '')}/v1/models`
-          : `${provider.baseUrl}/models`;
+          : `${provider.baseUrl.replace(/\/$/, '')}/models`;
         const r = await fetch(modelsUrl, { headers: providerHeaders(provider) });
         const ok = r.ok;
         markProviderHealth(provider, ok, ok ? null : `HTTP ${r.status}`);
@@ -1075,7 +1160,36 @@ async function handleAdmin(req, res, url) {
         return sendJson(res, 200, { ok: false, error: err.message, provider: publicProvider(provider) });
       }
     }
-    if (req.method === 'PATCH') {
+    if (provMatch[2] === '/models' && req.method === 'GET') {
+      // Live model list from the provider's official API, using the
+      // stored key server-side. The key itself is never returned.
+      const modelsUrl = isAnthropicStyleType(provider.type)
+        ? `${provider.baseUrl.replace(/\/$/, '').replace(/\/v1$/, '')}/v1/models`
+        : `${provider.baseUrl.replace(/\/$/, '')}/models`;
+      try {
+        const r = await fetch(modelsUrl, {
+          headers: providerHeaders(provider),
+          signal: AbortSignal.timeout(10000),
+        });
+        const text = await r.text();
+        if (!r.ok) {
+          return sendError(res, 502, 'provider_models_failed',
+            `${provider.name}: model list request failed (HTTP ${r.status}). ${text.slice(0, 200)}`);
+        }
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* handled below */ }
+        const models = parseModelsResponse(json);
+        if (!models.length) {
+          return sendError(res, 502, 'provider_models_failed',
+            `${provider.name}: provider returned no model list. Type a model id manually instead.`);
+        }
+        return sendJson(res, 200, { providerId: provider.id, models });
+      } catch (err) {
+        return sendError(res, 502, 'provider_models_failed',
+          `${provider.name}: could not reach the provider to list models (${err.message}).`);
+      }
+    }
+    if (req.method === 'PATCH' && !provMatch[2]) {
       const body = await readJsonBody(req).catch(() => ({}));
       if (body.name) provider.name = String(body.name);
       if (body.baseUrl) provider.baseUrl = String(body.baseUrl).replace(/\/$/, '');
@@ -1100,10 +1214,13 @@ async function handleAdmin(req, res, url) {
       store.save();
       return sendJson(res, 200, { provider: publicProvider(provider) });
     }
-    if (req.method === 'DELETE') {
+    if (req.method === 'DELETE' && !provMatch[2]) {
       store.state.providers = store.state.providers.filter((x) => x.id !== provider.id);
       for (const alias of Object.keys(store.state.aliases)) {
         store.state.aliases[alias] = store.state.aliases[alias].filter((r) => r.providerId !== provider.id);
+      }
+      for (const group of store.state.routingGroups || []) {
+        group.members = (group.members || []).filter((m) => m.providerId !== provider.id);
       }
       store.save();
       return sendJson(res, 200, { ok: true });
@@ -1182,16 +1299,11 @@ async function handleAdmin(req, res, url) {
     if (!body.aliases || typeof body.aliases !== 'object') {
       return sendError(res, 400, 'bad_request', 'Send { aliases: { "hub-cheap": [{providerId, model}], ... } }');
     }
-    const clean = {};
-    for (const [alias, routes] of Object.entries(body.aliases)) {
-      if (!/^[a-zA-Z0-9._-]+$/.test(alias) || !Array.isArray(routes)) continue;
-      clean[alias] = routes
-        .filter((r) => r && r.providerId && r.model)
-        .map((r) => ({ providerId: String(r.providerId), model: String(r.model) }));
-    }
-    store.state.aliases = clean;
+    store.state.aliases = cleanAliases(body.aliases);
+    // Manual alias edit: routing no longer matches the active profile.
+    store.state.activeProfileId = null;
     store.save();
-    return sendJson(res, 200, { aliases: store.state.aliases });
+    return sendJson(res, 200, { aliases: store.state.aliases, activeProfileId: null });
   }
 
   if (p === '/api/admin/settings' && req.method === 'GET') {
@@ -1367,6 +1479,14 @@ async function handleAdmin(req, res, url) {
     return sendJson(res, 200, {
       providers: store.state.providers.map((x) => ({ ...publicProvider(x), budget: providerBudget(x) })),
       aliases: store.state.aliases,
+      routingGroups: store.state.routingGroups || [],
+      aliasGroups: store.state.aliasGroups || {},
+      profiles: store.state.profiles || [],
+      activeProfileId: store.state.activeProfileId || null,
+      masking: {
+        enabled: Boolean(store.state.settings.masking && store.state.settings.masking.enabled),
+        logCount: (store.state.maskingLog || []).length,
+      },
       hubKeys,
       recent: usage.slice(-50).reverse(),
       jobs: store.state.jobs.slice(-50).reverse().map(publicJob),
@@ -1401,6 +1521,229 @@ async function handleAdmin(req, res, url) {
         failed: jobs.filter((j) => j.status === 'failed').length,
         stalled: jobs.filter((j) => j.stalled).length,
       },
+    });
+  }
+
+
+  // ---------- phase 2A: privacy masking ----------
+  // Admin reads are tolerant of corrupt stored settings so the admin
+  // can repair them here; executeChat stays fail-closed on the raw
+  // stored settings until they are fixed.
+  const currentMasking = () => {
+    try { return normalizeMaskingSettings(store.state.settings.masking); }
+    catch { return normalizeMaskingSettings({}); }
+  };
+  if (p === '/api/admin/masking' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      masking: currentMasking(),
+      kinds: MASK_KINDS, modes: MASK_MODES,
+      log: (store.state.maskingLog || []).slice().reverse(), // newest first
+    });
+  }
+
+  if (p === '/api/admin/masking' && req.method === 'PUT') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const input = body.masking && typeof body.masking === 'object' ? body.masking : body;
+    let next;
+    try {
+      next = normalizeMaskingSettings(input, currentMasking());
+    } catch (e) { return sendError(res, 400, 'bad_request', e.message); }
+    store.state.settings.masking = next;
+    store.save();
+    return sendJson(res, 200, {
+      masking: next, kinds: MASK_KINDS, modes: MASK_MODES,
+      log: (store.state.maskingLog || []).slice().reverse(),
+    });
+  }
+
+  if (p === '/api/admin/masking/test' && req.method === 'POST') {
+    // Try-it tester: runs detection on supplied text with current
+    // settings (or an override in body.masking), forced enabled.
+    // Nothing is logged and no provider is called.
+    const body = await readJsonBody(req).catch(() => ({}));
+    if (typeof body.text !== 'string') {
+      return sendError(res, 400, 'bad_request', 'Send { text: "..." } to test masking.');
+    }
+    let settings;
+    try {
+      settings = normalizeMaskingSettings(
+        { ...(body.masking || {}), enabled: true },
+        currentMasking(),
+      );
+    } catch (e) { return sendError(res, 400, 'bad_request', e.message); }
+    const result = maskText(body.text, settings);
+    return sendJson(res, 200, {
+      masked: result.masked, found: result.found,
+      blocked: result.blocked, restored: result.restored,
+    });
+  }
+
+  // ---------- phase 2A: provider presets ----------
+  if (p === '/api/admin/provider-presets' && req.method === 'GET') {
+    return sendJson(res, 200, { presets: providerPresetsList() });
+  }
+
+  // ---------- phase 2A: routing groups + alias assignment ----------
+  if (p === '/api/admin/routing-groups' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      routingGroups: store.state.routingGroups || [],
+      aliasGroups: store.state.aliasGroups || {},
+    });
+  }
+
+  if (p === '/api/admin/routing-groups' && req.method === 'POST') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    let clean;
+    try { clean = validateRoutingGroup(body); } catch (e) {
+      return sendError(res, 400, 'bad_request', e.message);
+    }
+    const unknown = clean.members.find(
+      (m) => !store.state.providers.some((x) => x.id === m.providerId));
+    if (unknown) {
+      return sendError(res, 400, 'bad_request', `Member provider "${unknown.providerId}" does not exist.`);
+    }
+    const group = {
+      id: newId('group'), ...clean, cursor: 0,
+      createdAt: new Date().toISOString(),
+    };
+    store.state.routingGroups = store.state.routingGroups || [];
+    store.state.routingGroups.push(group);
+    store.save();
+    return sendJson(res, 201, { routingGroup: group });
+  }
+
+  const groupMatch = p.match(/^\/api\/admin\/routing-groups\/([^/]+)$/);
+  if (groupMatch) {
+    const group = (store.state.routingGroups || []).find((g) => g.id === groupMatch[1]);
+    if (!group) return sendError(res, 404, 'not_found', 'Routing group not found.');
+    if (req.method === 'PUT') {
+      const body = await readJsonBody(req).catch(() => ({}));
+      let clean;
+      try { clean = validateRoutingGroup(body, group); } catch (e) {
+        return sendError(res, 400, 'bad_request', e.message);
+      }
+      const unknown = clean.members.find(
+        (m) => !store.state.providers.some((x) => x.id === m.providerId));
+      if (unknown) {
+        return sendError(res, 400, 'bad_request', `Member provider "${unknown.providerId}" does not exist.`);
+      }
+      Object.assign(group, clean);
+      store.save();
+      return sendJson(res, 200, { routingGroup: group });
+    }
+    if (req.method === 'DELETE') {
+      store.state.routingGroups = store.state.routingGroups.filter((g) => g.id !== group.id);
+      for (const [alias, groupId] of Object.entries(store.state.aliasGroups || {})) {
+        if (groupId === group.id) delete store.state.aliasGroups[alias];
+      }
+      store.save();
+      return sendJson(res, 200, { ok: true });
+    }
+  }
+
+  if (p === '/api/admin/alias-groups' && req.method === 'PUT') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    let clean;
+    try { clean = cleanAliasGroups(body.aliasGroups || {}); } catch (e) {
+      return sendError(res, 400, 'bad_request', e.message);
+    }
+    for (const groupId of Object.values(clean)) {
+      if (groupId && !(store.state.routingGroups || []).some((g) => g.id === groupId)) {
+        return sendError(res, 400, 'bad_request', `Routing group "${groupId}" does not exist.`);
+      }
+    }
+    const next = { ...(store.state.aliasGroups || {}) };
+    for (const [alias, groupId] of Object.entries(clean)) {
+      if (groupId) next[alias] = groupId;
+      else delete next[alias];
+    }
+    store.state.aliasGroups = next;
+    // Manual assignment edit: no longer exactly the active profile.
+    store.state.activeProfileId = null;
+    store.save();
+    return sendJson(res, 200, { aliasGroups: store.state.aliasGroups, activeProfileId: null });
+  }
+
+  // ---------- phase 2A: profiles ----------
+  if (p === '/api/admin/profiles' && req.method === 'GET') {
+    return sendJson(res, 200, {
+      profiles: store.state.profiles || [],
+      activeProfileId: store.state.activeProfileId || null,
+    });
+  }
+
+  if (p === '/api/admin/profiles' && req.method === 'POST') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    let clean;
+    try { clean = validateProfile(body); } catch (e) {
+      return sendError(res, 400, 'bad_request', e.message);
+    }
+    const profile = {
+      id: newId('profile'), ...clean, builtin: false,
+      createdAt: new Date().toISOString(),
+    };
+    store.state.profiles = store.state.profiles || [];
+    store.state.profiles.push(profile);
+    store.save();
+    return sendJson(res, 201, { profile });
+  }
+
+  const profileMatch = p.match(/^\/api\/admin\/profiles\/([^/]+)(\/apply)?$/);
+  if (profileMatch) {
+    const profile = (store.state.profiles || []).find((x) => x.id === profileMatch[1]);
+    if (!profile) return sendError(res, 404, 'not_found', 'Profile not found.');
+    if (profileMatch[2] === '/apply' && req.method === 'POST') {
+      // One save: every agent sees the new routing at once.
+      const next = applyProfileToState(store.state, profile);
+      store.state.aliases = next.aliases;
+      store.state.aliasGroups = next.aliasGroups;
+      store.state.activeProfileId = next.activeProfileId;
+      store.save();
+      return sendJson(res, 200, {
+        ok: true, profile,
+        activeProfileId: store.state.activeProfileId,
+        aliases: store.state.aliases,
+        aliasGroups: store.state.aliasGroups,
+      });
+    }
+    if (req.method === 'PUT' && !profileMatch[2]) {
+      const body = await readJsonBody(req).catch(() => ({}));
+      let clean;
+      try { clean = validateProfile(body, profile); } catch (e) {
+        return sendError(res, 400, 'bad_request', e.message);
+      }
+      Object.assign(profile, clean);
+      store.save();
+      return sendJson(res, 200, { profile });
+    }
+    if (req.method === 'DELETE' && !profileMatch[2]) {
+      store.state.profiles = store.state.profiles.filter((x) => x.id !== profile.id);
+      if (store.state.activeProfileId === profile.id) store.state.activeProfileId = null;
+      store.save();
+      return sendJson(res, 200, { ok: true, activeProfileId: store.state.activeProfileId });
+    }
+  }
+
+  // ---------- phase 2A: quota ----------
+  if (p === '/api/admin/quota' && req.method === 'GET') {
+    const aggregates = buildQuotaAggregates(store.state.usage);
+    return sendJson(res, 200, {
+      providers: store.state.providers.map((x) => ({ ...publicProvider(x), budget: providerBudget(x) })),
+      hubKeys: store.state.hubKeys.map((k) => {
+        const used = requestsThisMonth(k.id);
+        return {
+          id: k.id, name: k.name, role: k.role, enabled: k.enabled,
+          monthlyRequestBudget: k.monthlyRequestBudget || 0,
+          requestsUsed: used,
+          requestsRemaining: k.monthlyRequestBudget
+            ? Math.max(0, k.monthlyRequestBudget - used) : null,
+          resetAt: budgetResetAt(),
+          expiresAt: k.expiresAt || null,
+        };
+      }),
+      byModel: aggregates.byModel,
+      byAgent: aggregates.byAgent,
+      byDay: aggregates.byDay,
     });
   }
 
@@ -1499,9 +1842,11 @@ const server = http.createServer(async (req, res) => {
       const hubKey = findHubKeyOrLocal(req);
       if (hubKey && hubKeyError(hubKey)) { const e = hubKeyError(hubKey); return sendError(res, e.status, e.code, e.message); }
       if (!hubKey && !isAdmin(req)) return sendError(res, 401, 'invalid_hub_key', 'Missing or invalid hub key.');
-      let aliases = Object.keys(store.state.aliases);
+      let aliases = Object.keys(store.state.aliases)
+        .concat((store.state.routingGroups || []).map((g) => `group:${g.id}`));
       if (hubKey && hubKey.allowedAliases && hubKey.allowedAliases.length > 0) {
-        aliases = aliases.filter((a) => hubKey.allowedAliases.includes(a));
+        aliases = aliases.filter((a) => modelAllowedForKey(
+          hubKey, resolveRoutes(store.state, a)));
       }
       return sendJson(res, 200, {
         object: 'list',

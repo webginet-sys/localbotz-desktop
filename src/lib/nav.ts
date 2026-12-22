@@ -45,6 +45,11 @@ export type ViewId =
   | "integrations"
   | "connectors"
   | "browseragent"
+  | "coding"
+  | "appbuilder"
+  | "quota"
+  | "plugins"
+  | "annotate"
   | "settings";
 
 export interface Tab {
@@ -112,6 +117,9 @@ export const NAV_SECTIONS: NavSection[] = [
       { id: "excel", label: "Excel", icon: "📊" },
       { id: "word", label: "Word", icon: "📝" },
       { id: "canvas", label: "Canvas", icon: "🧩" },
+      { id: "coding", label: "Coding Agent", icon: "💻" },
+      { id: "appbuilder", label: "App Builder", icon: "🛠️" },
+      { id: "annotate", label: "Annotate", icon: "🖍️" },
       { id: "videokit", label: "Video Kit", icon: "🎬" },
       { id: "youtube", label: "YouTube", icon: "▶️" },
     ],
@@ -148,6 +156,8 @@ export const NAV_SECTIONS: NavSection[] = [
       { id: "connectors", label: "Connectors", icon: "🧰" },
       { id: "browseragent", label: "Browser Agent", icon: "🧭" },
       { id: "teamchat", label: "Team Chat", icon: "👥" },
+      { id: "quota", label: "Quota", icon: "📊" },
+      { id: "plugins", label: "Plugins", icon: "🧩" },
     ],
   },
   {
@@ -190,6 +200,7 @@ export const SETTINGS_PAGES_MORE: { id: string; label: string; icon: string }[] 
   { id: "browser", label: "Browser", icon: "🧭" },
   { id: "browser-permissions", label: "Browser permissions", icon: "🌐" },
   { id: "credentials", label: "Secure credentials", icon: "🔐" },
+  { id: "privacy-masking", label: "Privacy masking", icon: "🎭" },
   { id: "permissions", label: "Permissions", icon: "🛡️" },
   { id: "data-controls", label: "Data controls", icon: "🔒" },
   { id: "devices", label: "Devices", icon: "💻" },

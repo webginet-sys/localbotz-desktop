@@ -167,6 +167,62 @@ Your prompts, files and outputs stay on your computer.
   and a browser task page with step log, pause/takeover and approval
   before sign-in, submit, download, upload or payment.
 
+- 💻 **Coding Agent** — open a project folder and give a task in plain
+  words. A specialized pipeline (Context finder → Planner →
+  Implementer → Reviewer → Tester) runs on your hub aliases or local
+  model and returns a diff you accept or reject file by file, with
+  per-turn undo. Commands, tests and commits need your approval tick.
+  Run 2–4 agents in parallel git worktrees, compare their diffs and
+  merge the best one.
+- 🛠️ **App Builder** — describe a website or app and get real project
+  files (static HTML/CSS/JS or a React template) with live preview,
+  edit-by-chat with the same diff approval, zip export, and honest
+  deploy guides for your own GitHub Pages, Netlify, Vercel or VPS —
+  LocalBotz does not host anything for you.
+- ⌨️ **LocalBotz CLI & agent SDK** — the `localbotz` command
+  (`cli/`) talks to your Hub from any terminal: `chat`, `code`
+  (proposal first, `--apply` writes with backups), `models`, `usage`.
+  Define custom agents as JSON (name, model, tools, prompt) and run
+  them via the app API or MCP — see `docs/agent-sdk.md`.
+
+- 🎭 **Privacy masking** — secrets and PII (API keys, tokens, private
+  keys, emails, payment cards and IBANs with checksum validation,
+  your own custom words/patterns) are masked in prompts before they
+  reach a provider and restored in the reply, including streaming and
+  tool arguments. Per-kind Mask / Warn / Block, a never-mask list, a
+  Try-it tester, and a log that records kind and length only — never
+  values. If masking is on and fails, the request is refused rather
+  than sent unmasked.
+- 🧭 **Routing groups & profiles** — named groups of provider/models
+  with smart, round-robin, cheapest or fastest routing and failover;
+  assign a group to an alias or call it as `group:<id>`. Save whole
+  setups as profiles (Budget / Focus / Quality or your own) and switch
+  every agent with one click.
+- 🔌 **More provider presets** — DeepSeek, Kimi/Moonshot, GLM/Zhipu,
+  MiniMax, Qwen/DashScope, Mistral, Groq, Together, Fireworks,
+  SiliconFlow, NVIDIA NIM, xAI, Voyage, Ollama, LM Studio and any
+  OpenAI- or Anthropic-compatible URL, each with its official base
+  URL, key field and model-list fetch. Your official API keys only —
+  no pooled subscriptions, no reading other tools' sign-in files.
+- 🎛️ **Any model, any agent** — pick the model per connected coding
+  agent (Pi, OpenCode, Codex and friends) from the Connections page;
+  the config rewrite is atomic, preserves formatting/comments where
+  feasible, backs up first and never touches auth fields.
+- 📊 **Quota** — per-provider/key budget remaining and reset dates,
+  plus usage and cost by model, agent and day.
+- 🧩 **Plugins** — install tool/page plugins from a local folder or
+  GitHub after a safety scan and your approval; enable/disable
+  anytime, tools never auto-run.
+- 🖍️ **Annotate (visual feedback)** — import or paste screenshots (or
+  annotate a paused video frame with its timestamp), mark numbered
+  points, boxes, circles, arrows, text and drag-to-move changes with
+  recorded position/size deltas, group up to 64 pages into a project
+  sheet with a pending/done/changed review loop, preview an editable
+  plain-text change list, and send it to the Coding Agent as a
+  structured task. Export/import feedback packages (JSON + images
+  zip); MCP `feedback_list` / `feedback_get`. Annotations are stored
+  separately — originals are never modified.
+
 ## Screenshots
 
 Real screenshots land here as the Windows build is verified on hardware.
