@@ -1,0 +1,109 @@
+name: Build Windows installer (.exe)
+
+# Produces LocalBotz-Setup.exe (NSIS) + .msi as downloadable
+# artifacts. Run manually: Actions tab -> "Build Windows installer
+# (.exe)" -> Run workflow. Also runs on pushes to main /
+# creator-hub-merge. Unsigned unless signing secrets are set
+# (see BUILD_EXE.md) — SmartScreen shows "More info -> Run anyway".
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, creator-hub-merge]
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js (frontend build + Tauri CLI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up Python (sidecar)
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Build Python sidecar (PyInstaller)
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip pyinstaller
+          .\scripts\build-sidecar.ps1
+          Get-ChildItem src-tauri\binaries
+
+      - name: Fetch bundled Node runtime for Creator Hub
+        shell: pwsh
+        run: |
+          .\scripts\fetch-node-runtime.ps1
+          .\node-runtime\node.exe --version
+          .\node-runtime\node.exe --check hub\server.js
+
+      - name: Test Creator Hub
+        run: npm run test:hub
+
+      - name: Build frontend
+        run: npm run build
+
+      - name: Build Tauri app + NSIS/MSI installers
+        run: npx tauri build --bundles nsis,msi
+
+      - name: Stage artifacts as LocalBotz-Setup.exe (+ MSI)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist-artifact | Out-Null
+          $nsis = Get-ChildItem "src-tauri\target\release\bundle\nsis\*-setup.exe" | Select-Object -First 1
+          if (-not $nsis) { Write-Error "NSIS setup exe not found"; exit 1 }
+          Copy-Item $nsis.FullName "dist-artifact\LocalBotz-Setup.exe"
+          Get-ChildItem "src-tauri\target\release\bundle\msi\*.msi" -ErrorAction SilentlyContinue |
+            ForEach-Object { Copy-Item $_.FullName "dist-artifact\" }
+          Get-ChildItem dist-artifact
+
+      # Optional code signing: set repo secrets WINDOWS_PFX_BASE64
+      # (base64 of your .pfx) and WINDOWS_PFX_PASSWORD. Without them
+      # the installer is unsigned (SmartScreen warning, see
+      # BUILD_EXE.md). Signing happens after staging so the exact
+      # uploaded LocalBotz-Setup.exe is the signed file.
+      - name: Sign installer (only if signing secrets are set)
+        shell: pwsh
+        env:
+          WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
+          WINDOWS_PFX_PASSWORD: ${{ secrets.WINDOWS_PFX_PASSWORD }}
+        run: |
+          if (-not $env:WINDOWS_PFX_BASE64) {
+            Write-Host "No signing secrets set - shipping unsigned installer."
+            exit 0
+          }
+          $pfx = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:WINDOWS_PFX_BASE64))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { Write-Error "signtool.exe not found"; exit 1 }
+          & $signtool.FullName sign /f $pfx /p $env:WINDOWS_PFX_PASSWORD `
+            /tr http://timestamp.digicert.com /td sha256 /fd sha256 `
+            "dist-artifact\LocalBotz-Setup.exe"
+          Remove-Item $pfx -Force
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LocalBotz-Windows-Installer
+          path: dist-artifact/
+          if-no-files-found: error
