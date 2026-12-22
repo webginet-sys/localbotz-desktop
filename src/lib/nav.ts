@@ -25,6 +25,7 @@ export type ViewId =
   | "youtube"
   | "guide"
   | "office"
+  | "office3d"
   | "goals"
   | "board"
   | "meetings"
@@ -89,7 +90,8 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "Office",
     items: [
-      { id: "office", label: "Dashboard", icon: "🏢" },
+      { id: "office3d", label: "3D Office", icon: "🏢" },
+      { id: "office", label: "Dashboard", icon: "📋" },
       { id: "goals", label: "Goals", icon: "🎯" },
       { id: "board", label: "Board", icon: "📋" },
       { id: "meetings", label: "Meetings", icon: "🤝" },

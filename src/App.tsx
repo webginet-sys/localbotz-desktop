@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Rail from "./components/Rail";
 import TitleTabs from "./components/TitleTabs";
 import ReadOnlyBanner from "./components/ReadOnlyBanner";
@@ -24,6 +24,8 @@ import VideoKit from "./pages/VideoKit";
 import YouTubeResearch from "./pages/YouTubeResearch";
 import Guide from "./pages/Guide";
 import OfficeDashboard from "./pages/office/OfficeDashboard";
+// Lazy: Three.js scene loads only when 3D Office opens (bundle split).
+const Office3D = lazy(() => import("./pages/office/Office3D"));
 import Goals from "./pages/office/Goals";
 import MeetingBoard from "./pages/office/MeetingBoard";
 import Meetings from "./pages/office/Meetings";
@@ -368,6 +370,9 @@ export default function App() {
               onOpenSessions={() => openView("sessions")}
               onNavigate={openView}
             />
+          )}
+          {activeTab.view === "office3d" && (
+            <PagePad><Suspense fallback={<p className="card text-sm">Loading 3D Office…</p>}><Office3D readOnly={readOnly} onNavigate={openView} /></Suspense></PagePad>
           )}
           {activeTab.view === "office" && (
             <PagePad><OfficeDashboard readOnly={readOnly} /></PagePad>

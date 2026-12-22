@@ -115,6 +115,13 @@ Your prompts, files and outputs stay on your computer.
 - 🔒 **Private by design** — local-first; cloud calls use *your* official
   provider API keys, entered inside the app. No account pooling, no proxies,
   no borrowed logins.
+- 🏢 **3D Office Dashboard** — your CRM inside a live 3D office
+  (Three.js): desks, glass meeting room, call booths and lounge, with
+  employee/agent avatars walking to meetings, calls and desks by real
+  LocalBotz status — a visual simulation, not people tracking. Tabs for
+  Office, Pipeline (drag deals between stages), Contacts, Meetings,
+  Team, Tasks, Reports and Settings, day/night scene, pause/low-quality
+  performance toggles, and an AI assistant with approval for writes.
 - 🧑‍💼 **Office hub** — Goals tracking, Meeting Board (kanban), meetings
   with agendas/notes/action items, tasks, sales reports with charts and
   CSV export, email drafts/templates with your own SMTP/IMAP, and office

@@ -6,14 +6,16 @@
     "@tauri-apps/plugin-opener": "^2.4.0",
     "jose": "^6.0.11",
     "react": "^19.1.0",
-    "react-dom": "^19.1.0"
+    "react-dom": "^19.1.0",
+    "three": "^0.188.0"
   },
-  "description": "LocalBotz \u2014 your private AI team on your own computer. Local GGUF models, smart routing with failover, employee/agent keys, budgets and usage tracking.",
+  "description": "LocalBotz — your private AI team on your own computer. Local GGUF models, smart routing with failover, employee/agent keys, budgets and usage tracking.",
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.11",
     "@tauri-apps/cli": "^2.13.1",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
+    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^4.6.0",
     "tailwindcss": "^4.1.11",
     "typescript": "^5.8.3",
