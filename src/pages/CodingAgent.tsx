@@ -19,6 +19,7 @@ import {
   type TreeNode,
   type Worktree,
 } from "../lib/coding";
+import CodingGuidelinesPanel from "./CodingGuidelinesPanel";
 
 /** Coding Agent — open a project folder on your own computer, edit
  * files, and ask an agent to do a coding task. The agent works in
@@ -255,6 +256,16 @@ export function TurnView({
         <p className="mt-3 rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900 dark:bg-teal-950 dark:text-teal-100">
           {turn.summary}
         </p>
+      )}
+      {(turn.diff_warnings ?? []).length > 0 && (
+        <div className="mt-3 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+          <b>Diff checker:</b>
+          <ul className="list-disc pl-5">
+            {(turn.diff_warnings ?? []).map((w, i) => (
+              <li key={i}>{w.message}</li>
+            ))}
+          </ul>
+        </div>
       )}
 
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
@@ -836,6 +847,9 @@ export default function CodingAgent({ readOnly }: { readOnly: boolean }) {
           tasks, commands and commits need an active licence.
         </p>
       )}
+
+      <CodingGuidelinesPanel projectPath={project?.path}
+        readOnly={readOnly} />
 
       <div className="card mt-4">
         <h2 className="section-title">Project folder</h2>

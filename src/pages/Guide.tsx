@@ -177,6 +177,38 @@ export default function Guide() {
       </div>
 
       <div className={section}>
+        <h2 className="section-title">Outreach &amp; Lead Generation</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Find companies</strong> free through OpenStreetMap (category + city, duplicates skipped), import a CSV, or quote a paid source — the estimated cost is shown and confirmed before anything runs, and placeholder adapters never charge you.</li>
+          <li><strong>Research website</strong> reads the company&apos;s own public pages (robots.txt respected, rate-limited, no model cost) for buying signals — no online booking, hiring, ad pixel, outdated site — which you confirm or dismiss, plus decision makers named on those pages (max 2, source URL saved).</li>
+          <li><strong>Email check:</strong> pattern suggestion from the company&apos;s known addresses, syntax + MX verification, role/disposable flags, and an optional Reoon/ZeroBounce key. Status is verified / risky / guess / invalid, and <strong>only verified addresses can send</strong>.</li>
+          <li><strong>Outbox:</strong> personal sequences draft with your model or the built-in template. Nothing sends without your approval (autopilot is opt-in with its own daily cap). Pre-send checks block merge tags, banned phrases, shortened/too many links, long copy, suppressed or undeliverable addresses, the pause kill switch, the daily limit and sends outside office hours. Every email carries your identity, postal address and unsubscribe line; opt-outs suppress immediately and cancel pending steps.</li>
+          <li><strong>Replies</strong> classify as interested / objection / auto-reply / opt-out, with answer drafts for approval and one-click meeting booking. <strong>Inbound</strong> leads arrive from your website form webhook. <strong>Numbers</strong> shows the found → verified → sent → reply → meeting funnel with CSV export, and <strong>Set up</strong> holds guardrails, the suppression list and the legal/deliverability guide (consent, CAN-SPAM/GDPR basics, separate sending domain, warmup).</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Marketing Studio</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Business DNA:</strong> scan a website (colors from its CSS, fonts, tone, tagline, images, products) into an editable profile with a completeness percentage, build one from scratch with guided palettes/values/aesthetic/fonts, seed it from uploaded docs/photos, or start from a fictional sample business.</li>
+          <li><strong>Campaigns:</strong> a goal in plain words becomes a brief and 4–6 on-brand assets (Instagram/Facebook/LinkedIn posts, ad creative, YouTube thumbnail, email banner) with copy, hashtags and SEO keywords. Edit text and colors in place, download PNG/SVG, save to the Library, or schedule a posting reminder.</li>
+          <li><strong>Photoshoot:</strong> AI variations with your own OpenAI/Gemini image key; without one, local studio-background enhancement — labelled honestly, never passed off as AI. <strong>Video:</strong> photos to a vertical multi-scene promo with brand text (your music file optional), highlight reels from raw footage, and looping animations from a still.</li>
+          <li><strong>Website &amp; Brand Book</strong> generators build a landing page and a brand book (colors, typography, voice, do/don&apos;t) from the DNA; HTML always, PDF when reportlab is available.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">AI Employees</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Your team, your models:</strong> employees (@handle, role, department — Marketing/Sales/Engineering/Creative/Research/Ops or custom) run on hub provider APIs and local models, never consumer chat accounts. One-click templates create whole departments.</li>
+          <li><strong>Files you own:</strong> every employee has editable IDENTITY.md, SOUL.md, MEMORY.md plus memory/ and skills/ folders, with 30-snapshot backups, restore and zip export.</li>
+          <li><strong>Tasks by name:</strong> assign in plain words; codes carry the type (V-0012 video, M marketing, C code). Answers and files save with the task, follow-ups stay in-thread, and batches queue many prompts. Studio image/video uses your configured providers — no key means a plain message, never a fake asset.</li>
+          <li><strong>Change model, keep the employee:</strong> identity, memory, skills and history move over with a summary carry-over note.</li>
+          <li><strong>Agent access:</strong> MCP tools (employee_list, task_create, task_wait, task_reply, employee_set_model), REST /v1/employees + /v1/tasks with OpenAPI, and CLI (localbotz assign @maya &quot;…&quot;, localbotz wait V-0012, localbotz employees) — all gated by per-agent keys with read/generate/staff scopes, an audit log and a pause kill switch in Set up &amp; access.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
         <h2 className="section-title">Drawings, AutoCAD, Excel &amp; Word</h2>
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
           <li><strong>Drawings</strong> is a canvas with layers, grid, dimensions and symbols — including CCTV cameras with view cones — plus floor-plan, office, CCTV, network and thumbnail templates. Export PNG, SVG or print; CCTV counts can add items to a quotation.</li>
@@ -199,7 +231,8 @@ export default function Guide() {
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
           <li><strong>Feed</strong> is a local daily briefing built from your goals, tasks, meetings, sales and reminders, plus RSS feeds you add. Summaries are labelled by origin; offline it falls back to a plain list.</li>
           <li><strong>Ideas</strong> cards carry why, effort, impact and steps. <strong>Run idea</strong> creates the goal, tasks and board cards; save, dismiss or ask for more like it.</li>
-          <li>The <strong>Browser</strong> agent runs website tasks with a step log, pause/takeover and approval before sign-in, submit, download, upload or payment. Downloads land in the Library. It is a fetch-and-extract engine today — sites that need real clicking may need you to take over, and the app says so.</li>
+          <li>The <strong>Browser</strong> agent runs website tasks with a step log, pause/takeover and approval before sign-in, submit, download, upload or payment. Downloads land in the Library.</li>
+          <li><strong>Engine picker:</strong> built-in fetch (no JavaScript), optional <strong>Lightpanda</strong>, or your Chrome/Edge over CDP. Lightpanda is AGPL and is never bundled — you install it yourself (official releases; on Windows use WSL2 or Docker, there is no native Windows build) and LocalBotz runs it as a separate process with telemetry disabled and robots.txt obeyed by default. It adds a CDP server on 127.0.0.1, fetch dumps (html/markdown/structured_data/png/pdf), MCP agent steps (goto/tree/click/fill/extract) in isolated sessions, record/replay scripts and a benchmark that is measured locally or clearly labelled as a vendor claim.</li>
         </ul>
       </div>
 
@@ -216,6 +249,7 @@ export default function Guide() {
         <h2 className="section-title">Coding Agent, App Builder, CLI &amp; agent SDK</h2>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
           <li><strong>Coding Agent</strong> (Create section): open a project folder, browse the file tree, edit with basic syntax highlighting, then describe a task. Five specialized subagents run in order — Context finder, Planner, Implementer, Reviewer, Tester — on your hub aliases (<code>hub-cheap</code>/<code>hub-fast</code>/<code>hub-quality</code>) or the local Engine model. Nothing is written until you accept the diff, file by file; every turn can be undone. Commands/tests and git commits need your explicit approval tick.</li>
+          <li><strong>Coding guidelines</strong> (think before coding, simplicity first, surgical changes, goal-driven execution) are injected into Coding Agent prompts by default — toggle in the panel at the top of the page; Engineering AI Employees get them too, and the full text ships as the <code>coding-guidelines</code> skill. The <strong>project instructions generator</strong> creates/appends AGENTS.md, CLAUDE.md and .cursor/rules with your repo&apos;s language and test command detected, preview diff first, approval before writing, existing content preserved. The <strong>diff checker</strong> warns on unrelated file changes, large diffs and dead-code removal nobody asked for.</li>
           <li><strong>Parallel agents:</strong> create 2–4 git worktrees (one branch per agent), run a task in each, compare diffs side by side and merge the one you choose. Worktrees live next to your project in <code>.localbotz-worktrees/</code>; removing one keeps its branch.</li>
           <li><strong>App Builder:</strong> describe a website/app, pick static HTML/CSS/JS or the React template, and get real files with a live preview. Edit by chat with the same diff approval, export a zip, then deploy to your own GitHub Pages, Netlify, Vercel or VPS using the built-in guides — LocalBotz itself hosts nothing.</li>
           <li><strong>LocalBotz CLI:</strong> in a terminal, <code>localbotz chat</code>, <code>localbotz code</code> (proposal first; <code>--apply</code> writes with backups), <code>localbotz models</code> and <code>localbotz usage</code> talk to your Hub with your own hub key from the environment. Install from the <code>cli/</code> folder — see its README.</li>

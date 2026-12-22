@@ -9,6 +9,7 @@ import {
   type BrowserStatus,
   type BrowserTask,
 } from "../lib/browserAgent";
+import BrowserEnginePanel from "./BrowserEnginePanel";
 
 const POLL_MS = 2000;
 
@@ -320,6 +321,7 @@ export default function BrowserAgent({ readOnly }: { readOnly: boolean }) {
         Ask LocalBotz to do a job on a website. You can watch every step, pause it,
         take over yourself, or stop it. It asks before anything risky.
       </p>
+      <BrowserEnginePanel readOnly={readOnly} />
 
       {readOnly && (
         <p className="mt-4 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
