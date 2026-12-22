@@ -8,7 +8,7 @@
     "react": "^19.1.0",
     "react-dom": "^19.1.0"
   },
-  "description": "LocalBotz v2.0 — a local-first AI agent desktop app (Tauri + React + TypeScript + Python sidecar).",
+  "description": "LocalBotz \u2014 your private AI team on your own computer. Local GGUF models, smart routing with failover, employee/agent keys, budgets and usage tracking.",
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.11",
     "@tauri-apps/cli": "^2.13.1",
@@ -20,7 +20,7 @@
     "vite": "^6.3.5"
   },
   "license": "MIT",
-  "name": "localbotz-tauri",
+  "name": "localbotz",
   "private": true,
   "scripts": {
     "build": "tsc -b && vite build",
@@ -33,5 +33,27 @@
     "test:hub": "node hub/test/run-tests.js"
   },
   "type": "module",
-  "version": "2.0.0"
+  "version": "2.0.0",
+  "homepage": "https://localbotz.io",
+  "author": {
+    "name": "Webginet Enterprise Private Limited",
+    "url": "https://localbotz.io"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/webginet-sys/localbotz-desktop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/webginet-sys/localbotz-desktop/issues"
+  },
+  "keywords": [
+    "ai",
+    "local-llm",
+    "agents",
+    "gguf",
+    "tauri",
+    "ollama",
+    "mcp",
+    "desktop"
+  ]
 }

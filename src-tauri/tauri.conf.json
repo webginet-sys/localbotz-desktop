@@ -32,14 +32,14 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "longDescription": "LocalBotz runs AI agents (bots) on your own computer with local models. A VPS you own handles sign-in, license activation and updates \u2014 nothing else leaves your PC.",
+    "longDescription": "LocalBotz runs AI agents and open local models on your own computer, routes harder work to cloud APIs with your own keys, and gives every employee or coding agent a controlled key with budgets and usage tracking. By Webginet Enterprise Private Limited.",
     "resources": [
       "../skills",
       "../THIRD_PARTY_LICENSES",
       "../hub",
       "../node-runtime"
     ],
-    "shortDescription": "Local-first AI agents on your own computer",
+    "shortDescription": "Your private AI team on your own computer",
     "targets": [
       "nsis",
       "msi"
@@ -48,7 +48,10 @@
       "nsis": {
         "installerIcon": "icons/icon.ico"
       }
-    }
+    },
+    "publisher": "Webginet Enterprise Private Limited",
+    "copyright": "\u00a9 2026 Webginet Enterprise Private Limited",
+    "homepage": "https://localbotz.io"
   },
   "identifier": "com.localbotz.app",
   "plugins": {
