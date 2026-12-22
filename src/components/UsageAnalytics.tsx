@@ -88,7 +88,7 @@ export default function UsageAnalytics() {
   return (
     <div className="card mt-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="section-title">Usage</h2>
+        <span className="text-xs text-gray-500">Totals</span>
         <div className="flex flex-wrap items-center gap-2">
           <select
             className="rounded-md border border-gray-300 bg-transparent px-2 py-1 text-sm dark:border-slate-600"
@@ -103,11 +103,11 @@ export default function UsageAnalytics() {
               </option>
             ))}
           </select>
-          <div className="flex overflow-hidden rounded-md border border-gray-300 text-sm dark:border-slate-600">
+          <div className="inline-flex overflow-hidden rounded-lg border border-gray-300 bg-gray-50 p-0.5 text-sm dark:border-slate-600 dark:bg-slate-800">
             {(["today", "all"] as const).map((r) => (
               <button
                 key={r}
-                className={`px-3 py-1 ${range === r ? "bg-teal-600 text-white" : ""}`}
+                className={`rounded-md px-3 py-1 ${range === r ? "bg-white font-medium shadow-sm dark:bg-slate-900" : "text-gray-500"}`}
                 onClick={() => setRange(r)}
               >
                 {r === "today" ? "Today" : "All time"}

@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   getSidecarInfo,
   sidecar,
   type EngineModel,
-  type EngineModelSettings,
   type EngineStatus,
   type LocalProviderStatus,
   type MachineInfo,
@@ -33,11 +32,6 @@ export default function MachineCard({
   const [engine, setEngine] = useState<EngineStatus | null>(null);
   const [engineModels, setEngineModels] = useState<EngineModel[]>([]);
   const [engineBusy, setEngineBusy] = useState("");
-  const [settingsModelId, setSettingsModelId] = useState("");
-  const [modelForm, setModelForm] = useState<EngineModelSettings | null>(null);
-  const [settingsBusy, setSettingsBusy] = useState("");
-  const [settingsError, setSettingsError] = useState("");
-  const syncedSettingsFor = useRef("");
 
   const refresh = useCallback(async (force = false) => {
     setLoading(true);
@@ -63,43 +57,6 @@ export default function MachineCard({
   useEffect(() => {
     void refresh();
   }, [refresh]);
-
-  const settingsModel =
-    engineModels.find((m) => m.id === settingsModelId) ?? engineModels[0];
-
-  // Sync the form when the selected model changes (not on every
-  // refresh, so in-progress edits are never wiped).
-  useEffect(() => {
-    if (settingsModel && syncedSettingsFor.current !== settingsModel.id) {
-      syncedSettingsFor.current = settingsModel.id;
-      setSettingsModelId(settingsModel.id);
-      setModelForm({ ...settingsModel.settings });
-      setSettingsError("");
-    }
-  }, [settingsModel]);
-
-  const saveModelSettings = async (reset = false) => {
-    if (!settingsModel || !modelForm) return;
-    setSettingsBusy(reset ? "reset" : "save");
-    setSettingsError("");
-    try {
-      const result = reset
-        ? await sidecar.engineResetSettings(settingsModel.id)
-        : await sidecar.engineSaveSettings(settingsModel.id, modelForm);
-      setModelForm({ ...result.settings });
-      setNotice(
-        reset
-          ? `${settingsModel.name} settings reset to recommended.`
-          : `${settingsModel.name} settings saved — they apply to new chats${result.reload_required ? "; reload the model for context/GPU-layer changes" : ""}.`,
-      );
-      syncedSettingsFor.current = "";
-      await refresh();
-    } catch (e) {
-      setSettingsError((e as Error).message);
-    } finally {
-      setSettingsBusy("");
-    }
-  };
 
   const loaded = providers.ollama?.loaded ?? [];
   const magnitudeModels = providers.magnitude?.models ?? [];
@@ -269,199 +226,10 @@ export default function MachineCard({
             )}
           </div>
 
-          {settingsModel && modelForm && (
-            <div className="mt-5 rounded-md border border-gray-200 px-3 py-3 dark:border-slate-700">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong className="text-sm">Model settings</strong>
-                <span className="text-xs text-gray-500">
-                  Each model keeps its own settings
-                  {settingsModel.settings_customized ? " · customized" : " · recommended"}
-                </span>
-              </div>
-              <label className="mt-3 block text-sm">
-                Model
-                <select
-                  className="input mt-1 w-full"
-                  value={settingsModel.id}
-                  disabled={readOnly}
-                  onChange={(e) => {
-                    syncedSettingsFor.current = "";
-                    setSettingsModelId(e.target.value);
-                  }}
-                  aria-label="Model for settings"
-                >
-                  {engineModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.quant}){m.loaded ? " · loaded" : m.installed ? " · installed" : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-sm font-medium">Thinking</div>
-                  <div className="text-xs text-gray-500">
-                    {settingsModel.supports_thinking
-                      ? "High = slower, step-by-step reasoning before answering."
-                      : `${settingsModel.name} does not support a thinking mode.`}
-                  </div>
-                </div>
-                <div className="flex overflow-hidden rounded-md border border-gray-300 dark:border-slate-600" role="group" aria-label="Thinking mode">
-                  {(["off", "high"] as const).map((mode) => (
-                    <button
-                      key={mode}
-                      type="button"
-                      disabled={readOnly || (mode === "high" && !settingsModel.supports_thinking)}
-                      onClick={() => setModelForm({ ...modelForm, thinking: mode })}
-                      className={`px-3 py-1 text-sm capitalize disabled:opacity-40 ${
-                        modelForm.thinking === mode
-                          ? "bg-teal-600 font-medium text-white"
-                          : "bg-transparent"
-                      }`}
-                    >
-                      {mode}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <label className="mt-4 block text-sm">
-                System prompt
-                <textarea
-                  className="input mt-1 w-full"
-                  rows={3}
-                  value={modelForm.system_prompt}
-                  disabled={readOnly}
-                  onChange={(e) => setModelForm({ ...modelForm, system_prompt: e.target.value })}
-                />
-              </label>
-
-              <div className="mt-4">
-                <div className="flex justify-between text-sm">
-                  <span>Temperature</span>
-                  <span className="font-medium">{modelForm.temperature.toFixed(2)}</span>
-                </div>
-                <input
-                  type="range"
-                  min={0}
-                  max={2}
-                  step={0.05}
-                  value={modelForm.temperature}
-                  disabled={readOnly}
-                  onChange={(e) => setModelForm({ ...modelForm, temperature: Number(e.target.value) })}
-                  className="w-full"
-                  aria-label="Temperature"
-                />
-                <div className="flex justify-between text-xs text-gray-500">
-                  <span>Precise</span>
-                  <span>Creative</span>
-                </div>
-              </div>
-
-              <label className="mt-4 block text-sm">
-                Max output tokens
-                <input
-                  type="number"
-                  className="input mt-1 w-full"
-                  min={1}
-                  max={32768}
-                  value={modelForm.max_output_tokens}
-                  disabled={readOnly}
-                  onChange={(e) => setModelForm({ ...modelForm, max_output_tokens: Number(e.target.value) })}
-                />
-              </label>
-
-              <details className="mt-4">
-                <summary className="cursor-pointer text-sm font-medium">Advanced</summary>
-                <div className="mt-3 grid grid-cols-2 gap-3">
-                  <label className="text-sm">
-                    Top P (0.01–1)
-                    <input
-                      type="number" step={0.01} min={0.01} max={1}
-                      className="input mt-1 w-full" value={modelForm.top_p}
-                      disabled={readOnly}
-                      onChange={(e) => setModelForm({ ...modelForm, top_p: Number(e.target.value) })}
-                    />
-                  </label>
-                  <label className="text-sm">
-                    Context length
-                    <input
-                      type="number" step={512} min={512} max={131072}
-                      className="input mt-1 w-full" value={modelForm.context_length}
-                      disabled={readOnly}
-                      onChange={(e) => setModelForm({ ...modelForm, context_length: Number(e.target.value) })}
-                    />
-                  </label>
-                  <label className="text-sm">
-                    GPU layers
-                    <select
-                      className="input mt-1 w-full"
-                      value={modelForm.gpu_layers === null ? "auto" : modelForm.gpu_layers === -1 ? "all" : "custom"}
-                      disabled={readOnly}
-                      onChange={(e) =>
-                        setModelForm({
-                          ...modelForm,
-                          gpu_layers: e.target.value === "auto" ? null : e.target.value === "all" ? -1 : 20,
-                        })
-                      }
-                      aria-label="GPU layers mode"
-                    >
-                      <option value="auto">Auto (recommended)</option>
-                      <option value="all">All layers on GPU</option>
-                      <option value="custom">Custom number…</option>
-                    </select>
-                    {modelForm.gpu_layers !== null && modelForm.gpu_layers >= 0 && (
-                      <input
-                        type="number" min={0} max={999}
-                        className="input mt-1 w-full" value={modelForm.gpu_layers}
-                        disabled={readOnly}
-                        onChange={(e) => setModelForm({ ...modelForm, gpu_layers: Number(e.target.value) })}
-                        aria-label="GPU layers count"
-                      />
-                    )}
-                  </label>
-                  <label className="text-sm">
-                    Seed (empty = random)
-                    <input
-                      type="number" min={0} max={2147483647}
-                      className="input mt-1 w-full"
-                      value={modelForm.seed ?? ""}
-                      disabled={readOnly}
-                      onChange={(e) =>
-                        setModelForm({
-                          ...modelForm,
-                          seed: e.target.value === "" ? null : Number(e.target.value),
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-                <p className="mt-2 text-xs text-gray-500">
-                  Context/GPU-layer changes apply next time the model loads.
-                  Per-request values from Hub/apps override these defaults.
-                </p>
-              </details>
-
-              {settingsError && <p className="mt-3 text-sm text-red-700">{settingsError}</p>}
-              <div className="mt-4 flex flex-wrap gap-2">
-                <button
-                  className="btn-primary !py-1 text-sm"
-                  disabled={readOnly || settingsBusy !== ""}
-                  onClick={() => void saveModelSettings(false)}
-                >
-                  {settingsBusy === "save" ? "Saving…" : "Save settings"}
-                </button>
-                <button
-                  className="btn-ghost !py-1 text-sm"
-                  disabled={readOnly || settingsBusy !== ""}
-                  onClick={() => void saveModelSettings(true)}
-                >
-                  {settingsBusy === "reset" ? "Resetting…" : "Reset to recommended"}
-                </button>
-              </div>
-            </div>
-          )}
+          <p className="mt-4 text-xs text-gray-500">
+            Per-model chat settings (thinking, system prompt, temperature)
+            live in Settings → Chat.
+          </p>
 
           <h3 className="mt-5 text-sm font-semibold">
             Which local models can this machine handle?{" "}

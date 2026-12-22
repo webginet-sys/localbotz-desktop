@@ -8,6 +8,7 @@
  * encrypted at rest (AES-256-GCM), and never returned by any API.
  */
 const http = require('node:http');
+const os = require('node:os');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Store } = require('./src/store');
@@ -59,6 +60,48 @@ const PROVIDER_DEFAULTS = {
 const ROLES = ['admin', 'coder', 'video', 'office'];
 
 const store = new Store(DATA_DIR);
+// Network settings (Settings > Network): the hub binds loopback unless
+// network access is on. HOST env (explicit deployment override) wins;
+// the desktop shell no longer forces HOST, so the saved setting applies
+// on next launch. Changing it therefore needs an app restart.
+function networkSettings() {
+  const st = store.state.settings || {};
+  return {
+    networkAccess: Boolean(st.networkAccess),
+    bindAddress: typeof st.bindAddress === 'string' && st.bindAddress ? st.bindAddress : '127.0.0.1',
+    requireApiKey: st.requireApiKey !== false,
+    remoteWebInterface: Boolean(st.remoteWebInterface),
+  };
+}
+function effectiveHost() {
+  if (process.env.HOST) return process.env.HOST;
+  const n = networkSettings();
+  return n.networkAccess ? n.bindAddress : '127.0.0.1';
+}
+function lanAddresses() {
+  const out = [];
+  for (const [name, addrs] of Object.entries(os.networkInterfaces())) {
+    for (const a of addrs || []) {
+      if (a.family === 'IPv4' && !a.internal) out.push({ name, address: a.address });
+    }
+  }
+  return out;
+}
+function isLoopback(req) {
+  const ip = String(req.socket.remoteAddress || '');
+  return ip === '127.0.0.1' || ip === '::1' || ip === '::ffff:127.0.0.1';
+}
+// When "Require API key" is off, keyless calls are accepted from this
+// machine only; LAN callers always need a hub key.
+function findHubKeyOrLocal(req) {
+  const key = findHubKey(req);
+  if (key) return key;
+  if (!bearerToken(req) && !networkSettings().requireApiKey && isLoopback(req)) {
+    return { id: 'local-no-key', name: 'This computer (no key)', role: 'admin',
+      enabled: true, expiresAt: null, monthlyRequestBudget: 0, allowedAliases: [] };
+  }
+  return null;
+}
 const masterKey = loadMasterKey(DATA_DIR);
 const sessions = new Map(); // tokenHash -> { expiresAt }
 
@@ -581,7 +624,7 @@ async function executeChat(hubKey, body, { streamRes = null, checkBudget = true 
 }
 
 async function handleChatCompletions(req, res) {
-  const hubKey = findHubKey(req);
+  const hubKey = findHubKeyOrLocal(req);
   const keyErr = hubKeyError(hubKey);
   if (keyErr) return sendError(res, keyErr.status, keyErr.code, keyErr.message);
   let body;
@@ -687,7 +730,7 @@ function recoverJobsOnBoot() {
 }
 
 async function handleJobs(req, res, url) {
-  const hubKey = findHubKey(req);
+  const hubKey = findHubKeyOrLocal(req);
   const keyErr = hubKeyError(hubKey);
   if (keyErr) return sendError(res, keyErr.status, keyErr.code, keyErr.message);
 
@@ -1101,7 +1144,27 @@ async function handleAdmin(req, res, url) {
   }
 
   if (p === '/api/admin/settings' && req.method === 'GET') {
-    return sendJson(res, 200, { settings: store.state.settings });
+    return sendJson(res, 200, { settings: store.state.settings,
+      network: { ...networkSettings(), listeningHost: effectiveHost(),
+        port: PORT, lanAddresses: lanAddresses(),
+        networkKey: (() => { const k = store.state.hubKeys.find((x) => x.name === 'Network access' && x.enabled);
+          return k ? { exists: true, prefix: k.prefix } : { exists: false, prefix: null }; })() } });
+  }
+  if (p === '/api/admin/network/key' && req.method === 'POST') {
+    // Regenerate the LAN API key: old network keys are disabled, the
+    // new plaintext is returned once (desktop stores it in its secret
+    // store for display/copy; the hub keeps only the hash).
+    for (const k of store.state.hubKeys) {
+      if (k.name === 'Network access') k.enabled = false;
+    }
+    const plain = `lb_${randomToken(24)}`;
+    const hubKey = { id: newId('key'), name: 'Network access', role: 'admin',
+      keyHash: sha256Hex(plain), prefix: plain.slice(0, 10),
+      monthlyRequestBudget: 0, allowedAliases: [], enabled: true,
+      expiresAt: null, createdAt: new Date().toISOString() };
+    store.state.hubKeys.push(hubKey);
+    store.save();
+    return sendJson(res, 201, { key: plain, prefix: hubKey.prefix });
   }
 
   if (p === '/api/admin/settings' && req.method === 'PUT') {
@@ -1134,8 +1197,21 @@ async function handleAdmin(req, res, url) {
       }
       store.state.settings.jobStallMinutes = mins;
     }
+    if (body.networkAccess !== undefined) store.state.settings.networkAccess = Boolean(body.networkAccess);
+    if (body.bindAddress !== undefined) {
+      const addr = String(body.bindAddress);
+      const ok = addr === '0.0.0.0' || addr === '127.0.0.1' ||
+        lanAddresses().some((a) => a.address === addr);
+      if (!ok) return sendError(res, 400, 'bad_request', 'bindAddress must be 127.0.0.1, 0.0.0.0 (all interfaces), or one of this machine\'s LAN addresses.');
+      store.state.settings.bindAddress = addr;
+    }
+    if (body.requireApiKey !== undefined) store.state.settings.requireApiKey = Boolean(body.requireApiKey);
+    if (body.remoteWebInterface !== undefined) store.state.settings.remoteWebInterface = Boolean(body.remoteWebInterface);
     store.save();
-    return sendJson(res, 200, { settings: store.state.settings });
+    const n = networkSettings();
+    const wanted = n.networkAccess ? n.bindAddress : '127.0.0.1';
+    return sendJson(res, 200, { settings: store.state.settings,
+      restartRequired: !process.env.HOST && wanted !== effectiveHost() });
   }
 
   if (p === '/api/admin/usage/analytics' && req.method === 'GET') {
@@ -1211,6 +1287,58 @@ async function handleAdmin(req, res, url) {
     });
   }
 
+  if (p === '/api/admin/live' && req.method === 'GET') {
+    // One-shot snapshot for the LocalBotz control-room screens: the
+    // frontend polls this instead of stitching providers/aliases/
+    // hub-keys/usage/jobs/doctor together itself. Admin auth applies
+    // (checked above, like every other admin route); provider and
+    // hub keys are the public shapes only — secrets never leave.
+    const usage = store.state.usage;
+    const mk = monthKey();
+    const today = new Date().toISOString().slice(0, 10);
+    const monthRows = usage.filter((u) => String(u.timestamp || '').startsWith(mk));
+    const todayRows = usage.filter((u) => String(u.timestamp || '').startsWith(today));
+    const tokensOf = (rows) => rows.reduce((s, u) => s + ((u.usage && u.usage.total_tokens) || 0), 0);
+    const costOf = (rows) => Math.round(rows.reduce((sum, u) => sum + (u.estimatedCostUsd || 0), 0) * 1e6) / 1e6;
+    const hubKeys = store.state.hubKeys.map((k) => {
+      const rows = monthRows.filter((u) => u.hubKeyId === k.id);
+      return {
+        ...publicHubKey(k),
+        month: {
+          requests: rows.length,
+          tokens: tokensOf(rows),
+          errors: rows.filter((u) => u.status >= 400).length,
+          estimatedCostUsd: costOf(rows),
+        },
+      };
+    });
+    const allJobs = store.state.jobs.map(publicJob);
+    return sendJson(res, 200, {
+      providers: store.state.providers.map(publicProvider),
+      aliases: store.state.aliases,
+      hubKeys,
+      recent: usage.slice(-50).reverse(),
+      jobs: store.state.jobs.slice(-50).reverse().map(publicJob),
+      counts: {
+        queued: allJobs.filter((j) => j.status === 'queued').length,
+        running: allJobs.filter((j) => j.status === 'running').length,
+        done: allJobs.filter((j) => j.status === 'done').length,
+        failed: allJobs.filter((j) => j.status === 'failed').length,
+        stalled: allJobs.filter((j) => j.stalled).length,
+      },
+      alerts: runDoctor().issues,
+      totals: {
+        requestsToday: todayRows.length,
+        requestsThisMonth: monthRows.length,
+        failoversThisMonth: monthRows.filter((u) => u.failover).length,
+        errorsThisMonth: monthRows.filter((u) => u.status >= 400).length,
+        estimatedCostThisMonthUsd: costOf(monthRows),
+        activeProviders: store.state.providers.filter((x) => x.enabled).length,
+        activeHubKeys: store.state.hubKeys.filter((x) => x.enabled).length,
+      },
+    });
+  }
+
   if (p === '/api/admin/jobs' && req.method === 'GET') {
     const jobs = store.state.jobs.slice(-100).reverse().map(publicJob);
     return sendJson(res, 200, {
@@ -1277,6 +1405,11 @@ const indexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   try {
+    if (!isLoopback(req) && !networkSettings().remoteWebInterface &&
+        (url.pathname === '/' || url.pathname.startsWith('/api/admin/'))) {
+      return sendError(res, 403, 'remote_web_disabled',
+        'Remote web interface is off. Enable it in LocalBotz Settings > Network to manage the hub from another device.');
+    }
     if (url.pathname === '/' && req.method === 'GET') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
       return res.end(indexHtml);
@@ -1296,7 +1429,7 @@ const server = http.createServer(async (req, res) => {
       return await handleJobs(req, res, url);
     }
     if (url.pathname === '/v1/usage' && req.method === 'GET') {
-      const hubKey = findHubKey(req);
+      const hubKey = findHubKeyOrLocal(req);
       const keyErr = hubKeyError(hubKey);
       if (keyErr) return sendError(res, keyErr.status, keyErr.code, keyErr.message);
       const mk = monthKey();
@@ -1312,7 +1445,8 @@ const server = http.createServer(async (req, res) => {
       });
     }
     if (url.pathname === '/v1/models' && req.method === 'GET') {
-      const hubKey = findHubKey(req);
+      const hubKey = findHubKeyOrLocal(req);
+      if (hubKey && hubKeyError(hubKey)) { const e = hubKeyError(hubKey); return sendError(res, e.status, e.code, e.message); }
       if (!hubKey && !isAdmin(req)) return sendError(res, 401, 'invalid_hub_key', 'Missing or invalid hub key.');
       let aliases = Object.keys(store.state.aliases);
       if (hubKey && hubKey.allowedAliases && hubKey.allowedAliases.length > 0) {
@@ -1333,13 +1467,13 @@ const server = http.createServer(async (req, res) => {
 });
 
 if (require.main === module) {
-  server.listen(PORT, HOST, () => {
+  server.listen(PORT, effectiveHost(), () => {
     const recovered = recoverJobsOnBoot();
     if (recovered) console.log(`Recovered ${recovered} interrupted job(s); re-queued.`);
     processJobs().catch((e) => console.error('job worker', e));
     const addr = server.address();
-    console.log(`Creator Hub v0.4 listening on http://${HOST}:${addr.port}`);
-    console.log(`Dashboard: http://${HOST}:${addr.port}/  Data dir: ${DATA_DIR}`);
+    console.log(`Creator Hub v0.4 listening on http://${effectiveHost()}:${addr.port}`);
+    console.log(`Dashboard: http://127.0.0.1:${addr.port}/  Data dir: ${DATA_DIR}`);
     if (!store.state.admin) console.log('First run: open the dashboard to set the admin password.');
   });
 }

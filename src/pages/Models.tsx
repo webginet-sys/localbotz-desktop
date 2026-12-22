@@ -301,8 +301,8 @@ export default function Models({
             {menuFor === m.id && (
               <div className="absolute right-0 z-10 mt-1 w-52 rounded-md border border-gray-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-900">
                 <button className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50 dark:hover:bg-slate-800"
-                  onClick={() => onOpenHub()}>
-                  Model settings (Hub → Your machine)
+                  onClick={() => onOpenSettings("chat")}>
+                  Model settings (Settings → Chat)
                 </button>
                 <button className="block w-full px-3 py-1.5 text-left text-sm hover:bg-gray-50 dark:hover:bg-slate-800"
                   disabled={!m.installed || readOnly}
@@ -338,19 +338,28 @@ export default function Models({
 
   return (
     <div className="mx-auto max-w-5xl px-6 py-8">
-      <h1 className="page-title">Models</h1>
-      <p className="page-sub">{machineLine}</p>
-
-      <div className="mt-4 flex gap-2">
-        <button className={tab === "yours" ? "btn-primary" : "btn-ghost"} onClick={() => setTab("yours")}>
-          Your models ({downloaded.length})
-        </button>
-        <button className={tab === "explore" ? "btn-primary" : "btn-ghost"} onClick={() => setTab("explore")}>
-          Explore
-        </button>
-        <button className="btn-ghost ml-auto" onClick={() => void refresh()} disabled={loading}>
-          {loading ? "Checking…" : "Refresh"}
-        </button>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="page-title">Models</h1>
+          <p className="page-sub">🖥️ Your machine: {machineLine}</p>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="inline-flex overflow-hidden rounded-lg border border-gray-300 bg-gray-50 p-0.5 dark:border-slate-600 dark:bg-slate-800">
+            <button
+              className={`rounded-md px-3 py-1 text-sm ${tab === "yours" ? "bg-white font-medium shadow-sm dark:bg-slate-900" : "text-gray-500"}`}
+              onClick={() => setTab("yours")}>
+              Your models ({downloaded.length})
+            </button>
+            <button
+              className={`rounded-md px-3 py-1 text-sm ${tab === "explore" ? "bg-white font-medium shadow-sm dark:bg-slate-900" : "text-gray-500"}`}
+              onClick={() => setTab("explore")}>
+              🤗 Explore
+            </button>
+          </div>
+          <button className="btn-ghost !py-1 text-sm" onClick={() => void refresh()} disabled={loading}>
+            {loading ? "Checking…" : "Refresh"}
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -402,8 +411,20 @@ export default function Models({
               </button>
             </div>
           ) : (
-            <div className="mt-4 grid gap-3 lg:grid-cols-2">{visible.map((m) => modelCard(m))}</div>
+            <div className="mt-4 space-y-3">{visible.map((m) => modelCard(m))}</div>
           )}
+          <div className="card mt-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="font-medium">🤗 Explore more models on Hugging Face</div>
+              <p className="text-sm text-gray-500">
+                Search any GGUF quant, finetune, or uncensored variant —
+                assessed for your machine.
+              </p>
+            </div>
+            <button className="btn-ghost" onClick={() => setTab("explore")}>
+              Explore →
+            </button>
+          </div>
 
           <div className="card mt-4">
             <h2 className="section-title">Model folders</h2>
@@ -465,7 +486,7 @@ export default function Models({
           </div>
           {familiesNote && <p className="mt-1 text-xs text-gray-500">{familiesNote}</p>}
 
-          <h2 className="section-title mt-6">LocalBotz Picks for this machine</h2>
+          <h2 className="section-title mt-6">⭐ LocalBotz Picks</h2>
           {picks.length === 0 ? (
             <p className="text-sm text-gray-500">No catalog model fits this machine yet.</p>
           ) : (
@@ -476,7 +497,7 @@ export default function Models({
 
           <div className="card mt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="section-title">Explore more models on Hugging Face</h2>
+              <h2 className="section-title">🤗 Popular on Hugging Face</h2>
               <div className="flex overflow-hidden rounded-md border border-gray-300 text-sm dark:border-slate-600">
                 {(["popular", "uncensored", "finetunes"] as const).map((f) => (
                   <button key={f}
@@ -519,7 +540,7 @@ export default function Models({
                         {r.repo}
                       </button>
                       <div className="text-xs text-gray-500">
-                        {r.author} · {r.downloads.toLocaleString()} downloads · {r.quant_count} quants
+                        {r.author} · ⬇ {r.downloads >= 1000 ? `${(r.downloads / 1000).toFixed(r.downloads >= 100000 ? 0 : 1)}K` : r.downloads} / mo · {r.quant_count} quants
                         {r.best_quant ? ` · best ${r.best_quant.quant} ${r.best_quant.size_gb.toFixed(2)} GB` : ""}
                         {r.est_tok_per_sec ? ` · Est. ${r.est_tok_per_sec} tok/s` : ""}
                         {r.gated ? " · license-gated" : ""}

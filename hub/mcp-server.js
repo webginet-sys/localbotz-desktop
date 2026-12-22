@@ -9,9 +9,16 @@
  * Env:
  *   CREATOR_HUB_URL  Hub base URL (default http://127.0.0.1:8787)
  *   CREATOR_HUB_KEY  Employee/agent hub key (ch_...) — required for most tools
+ *   LOCALBOTZ_SIDECAR_URL    LocalBotz sidecar base URL for the
+ *                            youtube_* tools (default http://127.0.0.1:18721)
+ *   LOCALBOTZ_SIDECAR_TOKEN  Per-launch sidecar bearer token. The
+ *                            YouTube Data API key itself stays in the
+ *                            LocalBotz secret store; it is never sent here.
  */
 const HUB_URL = (process.env.CREATOR_HUB_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
 const HUB_KEY = process.env.CREATOR_HUB_KEY || '';
+const SIDECAR_URL = (process.env.LOCALBOTZ_SIDECAR_URL || 'http://127.0.0.1:18721').replace(/\/$/, '');
+const SIDECAR_TOKEN = process.env.LOCALBOTZ_SIDECAR_TOKEN || '';
 
 const TOOLS = [
   {
@@ -78,6 +85,69 @@ const TOOLS = [
       required: ['jobId'],
     },
   },
+  {
+    name: 'youtube_outliers',
+    description: 'YouTube research via the LocalBotz sidecar (official YouTube Data API v3, key from the LocalBotz secret store): a channel\'s recent uploads ranked by outlier ratio vs its median views (>=3x = outlier).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        channel: { type: 'string', description: 'Channel @handle, channel id, URL or name' },
+        limit: { type: 'number', description: 'Recent uploads to analyse (1-50, default 50)' },
+      },
+      required: ['channel'],
+    },
+  },
+  {
+    name: 'youtube_titles',
+    description: 'Title patterns for a channel: word/bigram frequency in recent titles with average views per pattern.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        channel: { type: 'string', description: 'Channel @handle, channel id, URL or name' },
+        limit: { type: 'number', description: 'Recent uploads to analyse (1-50, default 50)' },
+      },
+      required: ['channel'],
+    },
+  },
+  {
+    name: 'youtube_competitors',
+    description: 'Compare 2-5 YouTube channels: subscribers, total views, uploads, median/mean recent views and outlier count.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        channels: {
+          type: 'array',
+          description: '2-5 channel @handles, ids, URLs or names',
+          items: { type: 'string' },
+        },
+      },
+      required: ['channels'],
+    },
+  },
+  {
+    name: 'youtube_trends',
+    description: 'Trending videos (chart=mostPopular) for a region and optional category id.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        region: { type: 'string', description: 'ISO region code, e.g. US, PK, AE (default US)' },
+        category_id: { type: 'string', description: 'Optional YouTube video category id, e.g. 27 = Education' },
+        limit: { type: 'number', description: 'Videos to return (1-50, default 25)' },
+      },
+    },
+  },
+  {
+    name: 'youtube_transcript',
+    description: 'Transcript of a video from its public caption track (no API key needed). Errors clearly when captions are disabled/none exist.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        video: { type: 'string', description: 'YouTube video URL or 11-character video id' },
+        language: { type: 'string', description: 'Preferred caption language (default en)' },
+      },
+      required: ['video'],
+    },
+  },
 ];
 
 async function hubFetch(path, { method = 'GET', body, auth = true } = {}) {
@@ -97,6 +167,35 @@ async function hubFetch(path, { method = 'GET', body, auth = true } = {}) {
   if (!r.ok) {
     const msg = (json && json.error && json.error.message) || text.slice(0, 300) || `HTTP ${r.status}`;
     throw new Error(`Creator Hub HTTP ${r.status}: ${msg}`);
+  }
+  return json;
+}
+
+// YouTube research lives in the LocalBotz sidecar (it holds the
+// user's YouTube Data API key in the secret store). Forward there;
+// surface a clear, actionable error when the sidecar or key is missing.
+async function sidecarFetch(path, body) {
+  if (!SIDECAR_TOKEN) {
+    throw new Error('LOCALBOTZ_SIDECAR_TOKEN env var is not set, so the youtube_* tools cannot reach the LocalBotz sidecar. Start LocalBotz and pass its per-launch sidecar token (LOCALBOTZ_SIDECAR_URL defaults to http://127.0.0.1:18721).');
+  }
+  let r;
+  try {
+    r = await fetch(SIDECAR_URL + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SIDECAR_TOKEN}` },
+      body: JSON.stringify(body || {}),
+    });
+  } catch (e) {
+    throw new Error(`LocalBotz sidecar not reachable at ${SIDECAR_URL} (${e.cause ? e.cause.code || e.message : e.message}). Start LocalBotz, or set LOCALBOTZ_SIDECAR_URL / LOCALBOTZ_SIDECAR_TOKEN for this MCP server.`);
+  }
+  const text = await r.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* raw */ }
+  if (!r.ok) {
+    const msg = (json && json.error) || text.slice(0, 300) || `HTTP ${r.status}`;
+    // The sidecar's message already names the missing secret
+    // (youtube-api-key) and where to add it; pass it through.
+    throw new Error(`LocalBotz sidecar HTTP ${r.status}: ${msg}`);
   }
   return json;
 }
@@ -151,6 +250,45 @@ async function callTool(name, args = {}) {
       const answer = job.status === 'done' && job.result && job.result.choices && job.result.choices[0]
         ? job.result.choices[0].message.content : '';
       return { text: answer || JSON.stringify(job, null, 2), data };
+    }
+    case 'youtube_outliers': {
+      if (!args.channel) throw new Error('channel is required (@handle, channel id, URL or name).');
+      const data = await sidecarFetch('/youtube/outliers', { channel: args.channel, limit: args.limit });
+      const top = (data.videos || []).slice(0, 10)
+        .map((v) => `${v.outlier_ratio}x  ${v.views} views  ${v.title}`).join('\n');
+      return {
+        text: `${data.channel ? data.channel.title : args.channel}: median ${data.median_views} views, ${data.outlier_count} outlier(s) >=${data.outlier_threshold_ratio}x\n${top}`,
+        data,
+      };
+    }
+    case 'youtube_titles': {
+      if (!args.channel) throw new Error('channel is required (@handle, channel id, URL or name).');
+      const data = await sidecarFetch('/youtube/titles', { channel: args.channel, limit: args.limit });
+      const lines = (data.patterns || []).slice(0, 15)
+        .map((p) => `"${p.pattern}" x${p.count}, avg ${p.avg_views} views`).join('\n');
+      return { text: `Title patterns for ${data.channel ? data.channel.title : args.channel}:\n${lines}`, data };
+    }
+    case 'youtube_competitors': {
+      if (!Array.isArray(args.channels) || args.channels.length < 2 || args.channels.length > 5) {
+        throw new Error('channels must list 2-5 channels (@handles, ids, URLs or names).');
+      }
+      const data = await sidecarFetch('/youtube/competitors', { channels: args.channels });
+      const lines = (data.competitors || [])
+        .map((c) => `${c.channel.title}: ${c.subscribers} subs, median ${c.median_views} views, ${c.outlier_count} outlier(s)`).join('\n');
+      return { text: lines, data };
+    }
+    case 'youtube_trends': {
+      const data = await sidecarFetch('/youtube/trends', {
+        region: args.region || 'US', category_id: args.category_id, limit: args.limit,
+      });
+      const lines = (data.videos || []).slice(0, 15)
+        .map((v) => `${v.views} views  ${v.title} (${v.channel_title})`).join('\n');
+      return { text: `Trending in ${data.region}:\n${lines}`, data };
+    }
+    case 'youtube_transcript': {
+      if (!args.video) throw new Error('video is required (YouTube URL or video id).');
+      const data = await sidecarFetch('/youtube/transcript', { video: args.video, language: args.language });
+      return { text: data.text || JSON.stringify(data, null, 2), data };
     }
     default:
       throw new Error(`Unknown tool: ${name}`);

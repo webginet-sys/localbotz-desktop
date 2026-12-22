@@ -1,0 +1,121 @@
+/** Built-in system guide — how LocalBotz is put together and the
+ * rules for extending it safely. Original LocalBotz design by the
+ * Webginet Team. */
+export default function Guide() {
+  const section = "card mt-4";
+  const code = "rounded bg-gray-100 px-1 py-0.5 font-mono text-xs dark:bg-slate-800";
+  const pre =
+    "mt-2 overflow-x-auto rounded-md border border-gray-200 px-3 py-2 font-mono text-xs leading-relaxed dark:border-slate-700";
+
+  return (
+    <div className="mx-auto max-w-5xl px-6 py-8">
+      <h1 className="page-title">System Guide</h1>
+      <p className="page-sub">
+        How LocalBotz works, and how to extend it safely — add a provider,
+        a page or a pipeline without breaking keys, budgets or branding.
+        Built by the Webginet Team · localbotz.io
+      </p>
+
+      <div className={section}>
+        <h2 className="section-title">Architecture</h2>
+        <p className="text-sm text-gray-500">
+          Everything runs on this PC. The desktop shell starts two local
+          services; the interface talks only to them, and they talk to
+          providers through official APIs with keys you entered.
+        </p>
+        <pre className={pre}>{`┌──────────────────────────────────────────────────────────────┐
+│ LocalBotz Desktop (Tauri shell + React interface)            │
+│  Home · Bots · Sessions · Hub · Models · Connections         │
+│  Video Kit · YouTube Research · Guide · Settings             │
+└───────────────┬──────────────────────────┬───────────────────┘
+                │ local token              │ local token
+        ┌───────▼────────┐         ┌───────▼─────────────────┐
+        │ Python sidecar │         │ Creator Hub (Node)      │
+        │ 127.0.0.1:18721│         │ 127.0.0.1:18722         │
+        │ engine, models,│         │ providers, aliases,     │
+        │ Video Kit,     │         │ failover, employee/     │
+        │ YouTube,       │         │ agent keys, budgets,    │
+        │ secrets, bots  │         │ usage, jobs, MCP        │
+        └───────┬────────┘         └───────┬─────────────────┘
+                │                          │
+     local GGUF models          official provider APIs only
+     (LocalBotz Engine,         (Gemini, Claude, OpenAI,
+      Ollama, Magnitude)         OpenRouter, ElevenLabs…)
+                │
+     license check → Webginet VPS (activation + heartbeat only)`}</pre>
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-sm">
+          <li><strong>Sidecar</strong> (<span className={code}>sidecar/</span>) — local engine and model downloads, sessions, bots, routines, Video Kit pipeline, YouTube research, and the secret store.</li>
+          <li><strong>Creator Hub</strong> (<span className={code}>hub/</span>) — one local OpenAI-compatible API in front of every provider: aliases (<span className={code}>hub-cheap</span>, <span className={code}>hub-fast</span>, <span className={code}>hub-quality</span>), ordered failover routes, employee/agent keys with budgets, usage and cost, job queue, MCP server.</li>
+          <li><strong>Interface</strong> (<span className={code}>src/</span>) — React pages and components; clients in <span className={code}>src/lib/hub.ts</span> and <span className={code}>src/lib/sidecar.ts</span>. The Hub page polls <span className={code}>GET /api/admin/live</span> every 5 seconds for the Live Map and Agents dashboard.</li>
+          <li><strong>Licensing</strong> — one LocalBotz plan (Free / Pro / Team) drives both the app and hub limits; the hub never needs a second license.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Key rules (never break these)</h2>
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+          <li><strong>Official APIs only.</strong> Providers are reached through their documented APIs with the user's own API keys. Never pool consumer logins, share accounts, or route around provider limits — that risks bans, refunds and lost work.</li>
+          <li><strong>Secrets stay secret.</strong> Keys are entered in the app only, stored in the secret store / encrypted hub vault, and never displayed back, logged, committed, or sent anywhere except the provider they belong to. The UI shows “key saved”, never the key.</li>
+          <li><strong>Local first.</strong> Services bind to 127.0.0.1 by default. Network access is opt-in, needs its own key, and is off unless the user turns it on.</li>
+          <li><strong>Budgets are enforced by the hub,</strong> not the UI. The interface explains limits; the hub rejects work that exceeds a key's budget, expiry or allowed aliases.</li>
+          <li><strong>Original content.</strong> Video Kit and YouTube Research are for making your own videos. Research outliers and titles, then create original work — do not re-upload other creators' videos, and label AI-generated content honestly where platforms require it.</li>
+          <li><strong>Tests before shipping.</strong> Every change runs the frontend build, hub tests and sidecar tests (below). A red test blocks the release.</li>
+          <li><strong>Branding.</strong> LocalBotz by the Webginet Team (Webginet Enterprise Private Limited) · localbotz.io · www.webginet.com. Keep names, icons and copy consistent; no third-party product names as our own.</li>
+        </ol>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Add a provider safely</h2>
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+          <li>Confirm the provider offers an <strong>official API</strong> with per-user API keys and terms that allow this use. If it only offers a consumer login, stop — do not integrate it.</li>
+          <li>Add the adapter in the hub (<span className={code}>hub/</span>) behind the existing provider interface: list models, chat/completions, health check, error mapping (rate limit → cooldown + failover).</li>
+          <li>Store the key encrypted in the hub vault via the admin API. Never return it from any endpoint; expose only <span className={code}>hasApiKey</span>.</li>
+          <li>Respect plan limits (cloud providers are Pro/Team) and per-key budgets/aliases — routing goes through aliases, never straight to a provider from the UI.</li>
+          <li>Add hub tests for the adapter (success, auth failure, rate limit, failover) with a fake upstream — no real keys in tests.</li>
+          <li>Surface it in the Hub page providers list and Live Map (health dot + request count come from <span className={code}>/api/admin/live</span> automatically).</li>
+        </ol>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Add a page safely</h2>
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+          <li>Create <span className={code}>src/pages/YourPage.tsx</span> using the shared styles (<span className={code}>card</span>, <span className={code}>btn-primary</span>, <span className={code}>btn-ghost</span>, <span className={code}>input</span>, <span className={code}>label</span>, <span className={code}>pill</span>) so themes keep working.</li>
+          <li>Add its id to <span className={code}>ViewId</span> and <span className={code}>NAV_ITEMS</span> in <span className={code}>src/lib/nav.ts</span>, and route it in <span className={code}>src/App.tsx</span>. Keep Models and Connections prominent in the rail.</li>
+          <li>Talk to backends only through <span className={code}>src/lib/hub.ts</span> / <span className={code}>src/lib/sidecar.ts</span> — add typed methods there instead of fetching inline.</li>
+          <li>Handle loading, error and empty states; a page must stay useful when its service is down. Respect <span className={code}>readOnly</span> (disable writes when the license is not active).</li>
+          <li>Render unknown JSON defensively (known fields as tables, pretty-JSON fallback) rather than assuming a shape.</li>
+          <li>Run <span className={code}>npm run build</span> and fix every TypeScript error before calling it done.</li>
+        </ol>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Add a pipeline safely</h2>
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm">
+          <li>Put the work in the sidecar (or hub job queue for provider work) behind a small JSON contract: create → run → status/progress/steps/output/error. The UI polls; it never blocks on a long job.</li>
+          <li>Make every step idempotent and resumable where practical, and report progress honestly — a stalled job must show up in the stall watcher, not hang silently.</li>
+          <li>Read media and files locally; write outputs to a clear folder and return the path. Never upload user files to a third party without an explicit, named choice.</li>
+          <li>Voice/media providers follow the same rules as model providers: official API, user's own key in the secret store (e.g. <span className={code}>elevenlabs-api-key</span>, <span className={code}>youtube-api-key</span>), never shown back.</li>
+          <li>Video exports target 1440p and −14 LUFS integrated loudness (true peak ≤ −1 dBTP) unless the user picks otherwise.</li>
+          <li>Add sidecar tests with tiny fixtures (no network, no real keys) covering success, bad input and a provider failure.</li>
+        </ol>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Run the tests</h2>
+        <pre className={pre}>{`npm run build        # TypeScript + frontend bundle (must be clean)
+npm run test:hub     # Creator Hub: providers, aliases, keys, budgets
+npm run test:sidecar # Python sidecar: engine, Video Kit, YouTube, secrets`}</pre>
+        <p className="mt-2 text-sm text-gray-500">
+          In development, start the pieces by hand: <span className={code}>npm run hub</span>,{" "}
+          <span className={code}>npm run sidecar</span>, then <span className={code}>npm run dev</span>.
+          In the installed app the shell starts both services automatically.
+        </p>
+      </div>
+
+      <p className="mt-4 text-center text-xs text-gray-500">
+        LocalBotz — by the Webginet Team · Webginet Enterprise Private
+        Limited · localbotz.io
+      </p>
+    </div>
+  );
+}

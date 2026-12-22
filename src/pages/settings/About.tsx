@@ -103,8 +103,43 @@ export default function About() {
   );
 
   return (
-    <Page title="About" sub="Version, updates, data folder and licences.">
-      <Section title="LocalBotz">
+    <Page title="About">
+      <div className="card">
+        <div className="text-base font-bold">LocalBotz {APP_VERSION}</div>
+        <p className="text-sm text-gray-500">Checks for updates automatically.</p>
+        {state.kind === "error" && (
+          <div className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 dark:border-red-900 dark:bg-red-950">
+            <div className="text-sm font-medium text-red-800 dark:text-red-200">
+              ⚠ Couldn&apos;t check for updates
+            </div>
+            <p className="text-sm text-red-700 dark:text-red-300">{state.message}</p>
+            <button className="mt-1 text-sm font-medium text-red-700 underline dark:text-red-300"
+              onClick={() => void checkForUpdates()}>
+              Check for updates
+            </button>
+          </div>
+        )}
+        <div className="mt-3 border-t border-gray-100 pt-3 dark:border-slate-800">
+          <Row
+            label="Release"
+            hint={dataDir ? `Saved in ${dataDir}` : "Release channel for update checks."}
+            control={
+              <select
+                className="input !w-auto"
+                value={settings.releaseChannel}
+                onChange={(e) =>
+                  update({ releaseChannel: e.target.value as "latest" | "beta" })
+                }
+                aria-label="Release channel"
+              >
+                <option value="latest">Latest</option>
+                <option value="beta">Beta</option>
+              </select>
+            }
+          />
+        </div>
+      </div>
+      <Section title="Versions">
         <Row label="App version" control={<span className="text-sm font-medium">{APP_VERSION}</span>} />
         <Row label="Creator Hub" control={<span className="text-sm">{hubVersion}</span>} />
         <Row label="LocalBotz Engine" control={<span className="text-sm">{engineInfo}</span>} />
@@ -124,23 +159,6 @@ export default function About() {
               checked={settings.autoUpdateCheck}
               onChange={(v) => update({ autoUpdateCheck: v })}
             />
-          }
-        />
-        <Row
-          label="Release channel"
-          hint="Latest = stable releases. Beta also includes prereleases."
-          control={
-            <select
-              className="rounded-md border border-gray-300 bg-transparent px-2 py-1 text-sm dark:border-slate-600"
-              value={settings.releaseChannel}
-              onChange={(e) =>
-                update({ releaseChannel: e.target.value as "latest" | "beta" })
-              }
-              aria-label="Release channel"
-            >
-              <option value="latest">Latest</option>
-              <option value="beta">Beta</option>
-            </select>
           }
         />
         <div className="flex flex-wrap items-center gap-2">
@@ -178,16 +196,6 @@ export default function About() {
               No releases published yet on the{" "}
               {settings.releaseChannel === "beta" ? "Beta" : "Latest"} channel.
             </span>
-          )}
-          {state.kind === "error" && (
-            <>
-              <span className="text-sm text-red-700 dark:text-red-300">
-                {state.message}
-              </span>
-              <button className="btn-ghost" onClick={() => void checkForUpdates()}>
-                Retry
-              </button>
-            </>
           )}
         </div>
       </Section>

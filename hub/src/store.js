@@ -19,7 +19,7 @@ const DEFAULT_STATE = {
   jobs: [], // persistent job queue, capped, newest last
   license: null, // { key, activatedAt, deviceFingerprint } — key is signed by Webginet; see src/license.js
   trialStartedAt: null, // ISO string, set on first run (14-day trial)
-  settings: { cooldownSeconds: 60, jobStallMinutes: 10 },
+  settings: { cooldownSeconds: 60, jobStallMinutes: 10, networkAccess: false, bindAddress: '127.0.0.1', requireApiKey: true, remoteWebInterface: false },
 };
 
 class Store {

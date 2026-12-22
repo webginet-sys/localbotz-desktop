@@ -103,6 +103,8 @@ class Sidecar:
         self._bots = None  # bots.BotsStore, created on first use
         self._routines = None  # routines.RoutinesStore, created on first use
         self._engine = None  # engine.EngineManager, created on first use
+        self._videokit = None  # videokit.VideoKit, created on first use
+        self._youtube = None  # youtube_research.YouTubeResearch (lazy)
         self._init_db()
 
     def run_manager(self):
@@ -152,6 +154,28 @@ class Sidecar:
 
             self._routines = RoutinesStore(self)
         return self._routines
+
+    def videokit(self):
+        """Video Kit pipeline (lazy). Provider keys are read
+        server-side from the secret store via get_secret — names
+        elevenlabs-api-key / ai33-api-key — and never returned."""
+        if self._videokit is None:
+            from videokit import VideoKit
+
+            self._videokit = VideoKit(
+                self.data_dir,
+                secret_getter=lambda name: self.get_secret(name))
+        return self._videokit
+
+    def youtube_research(self):
+        """YouTube research (lazy). The Data API v3 key is read
+        server-side from the secret store (youtube-api-key)."""
+        if self._youtube is None:
+            from youtube_research import YouTubeResearch
+
+            self._youtube = YouTubeResearch(
+                secret_getter=lambda name: self.get_secret(name))
+        return self._youtube
 
     # -- database ------------------------------------------------------
     def _connect(self) -> sqlite3.Connection:
@@ -1192,6 +1216,113 @@ def make_handler(sidecar: Sidecar):
                 if path == "/hub/status" and self.command == "GET":
                     import hub_client
                     return self._send(200, hub_client.hub_status())
+                # -- Video Kit (script -> voiceover -> 1440p render) --
+                if path == "/videokit/projects" or \
+                        path.startswith("/videokit/projects/"):
+                    from videokit import VideoKitError
+                    kit = sidecar.videokit()
+                    try:
+                        if path == "/videokit/projects" \
+                                and self.command == "POST":
+                            body = self._body()
+                            media = body.get("media") or []
+                            if not isinstance(media, list):
+                                return self._send(400, {
+                                    "error": "media must be a list of "
+                                             "local file paths."})
+                            project = kit.create_project(
+                                title=str(body.get("title") or ""),
+                                script=str(body.get("script") or ""),
+                                voice_provider=str(
+                                    body.get("voice_provider")
+                                    or body.get("voiceProvider")
+                                    or "none"),
+                                voice_id=str(body.get("voice_id")
+                                             or body.get("voiceId") or ""),
+                                media=[str(m) for m in media],
+                                width=int(body.get("width") or 2560),
+                                height=int(body.get("height") or 1440))
+                            return self._send(201, {"project": project})
+                        if path == "/videokit/projects" \
+                                and self.command == "GET":
+                            return self._send(
+                                200, {"projects": kit.list_projects()})
+                        rest = path[len("/videokit/projects/"):]
+                        if rest.endswith("/run") \
+                                and self.command == "POST":
+                            project_id = rest[:-len("/run")]
+                            if kit.get_project(project_id) is None:
+                                return self._send(
+                                    404, {"error": "No such Video Kit "
+                                                   "project."})
+                            return self._send(202, {
+                                "project": kit.run_project(project_id)})
+                        if rest and "/" not in rest \
+                                and self.command == "GET":
+                            project = kit.get_project(rest)
+                            if project is None:
+                                return self._send(
+                                    404, {"error": "No such Video Kit "
+                                                   "project."})
+                            return self._send(200, {"project": project})
+                    except VideoKitError as e:
+                        status = 409 if "already running" in str(e) else 400
+                        return self._send(status, {"error": str(e)})
+                    except (TypeError, ValueError):
+                        return self._send(400, {
+                            "error": "width/height must be numbers."})
+                    return self._send(404, {
+                        "error": f"Unknown Video Kit route: {path}"})
+                # -- YouTube research (official Data API v3) ----------
+                if path.startswith("/youtube/") \
+                        and self.command == "POST":
+                    from youtube_research import YouTubeError
+                    research = sidecar.youtube_research()
+                    body = self._body()
+                    channel = str(body.get("channel")
+                                  or body.get("channel_id")
+                                  or body.get("handle")
+                                  or body.get("query") or "")
+                    try:
+                        if path == "/youtube/outliers":
+                            return self._send(200, research.outliers(
+                                channel,
+                                limit=int(body.get("limit") or 50)))
+                        if path == "/youtube/titles":
+                            return self._send(200, research.titles(
+                                channel,
+                                limit=int(body.get("limit") or 50)))
+                        if path == "/youtube/competitors":
+                            channels = body.get("channels") or []
+                            if not isinstance(channels, list):
+                                return self._send(400, {
+                                    "error": "channels must be a list "
+                                             "of 2-5 channels."})
+                            return self._send(200, research.competitors(
+                                channels,
+                                limit=int(body.get("limit") or 30)))
+                        if path == "/youtube/trends":
+                            return self._send(200, research.trends(
+                                region=str(body.get("region")
+                                           or body.get("region_code")
+                                           or "US"),
+                                category_id=body.get("category_id",
+                                                     body.get("categoryId")),
+                                limit=int(body.get("limit") or 25)))
+                        if path == "/youtube/transcript":
+                            return self._send(200, research.transcript(
+                                str(body.get("video")
+                                    or body.get("video_id")
+                                    or body.get("url") or ""),
+                                language=str(body.get("language")
+                                             or "en")))
+                    except YouTubeError as e:
+                        return self._send(e.status, {"error": str(e)})
+                    except (TypeError, ValueError):
+                        return self._send(400, {
+                            "error": "limit must be a number."})
+                    return self._send(404, {
+                        "error": f"Unknown YouTube route: {path}"})
                 if path == "/secrets/set" and self.command == "POST":
                     body = self._body()
                     return self._send(200, sidecar.store_secret(
@@ -1200,6 +1331,15 @@ def make_handler(sidecar: Sidecar):
                     from urllib.parse import parse_qs, urlparse
                     name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
                     return self._send(200, {"present": sidecar.secret_present(name)})
+                if path == "/secrets/get" and self.command == "GET":
+                    # Only the network API key may be read back (Settings
+                    # > Network shows/copies it). Provider keys and
+                    # license tokens are never returned.
+                    from urllib.parse import parse_qs, urlparse
+                    name = parse_qs(urlparse(self.path).query).get("name", [""])[0]
+                    if name != "network-api-key":
+                        return self._send(403, {"error": "That secret cannot be read back."})
+                    return self._send(200, {"value": sidecar.get_secret(name)})
                 if path == "/secrets/delete" and self.command == "POST":
                     body = self._body()
                     sidecar.delete_secret(str(body.get("name") or ""))
@@ -1354,6 +1494,52 @@ def make_handler(sidecar: Sidecar):
                     except Exception as e:
                         return self._send(500, {"error": f"Could not open folder: {e}"})
                     return self._send(200, {"ok": True, "data_dir": target})
+                if path == "/storage" and self.command == "GET":
+                    # Settings > Storage: real sizes on disk.
+                    import shutil as _shutil
+                    def _dir_size(folder):
+                        total = 0
+                        try:
+                            for f in Path(folder).rglob("*"):
+                                try:
+                                    if f.is_file() and not f.is_symlink():
+                                        total += f.stat().st_size
+                                except OSError:
+                                    pass
+                        except OSError:
+                            pass
+                        return total
+                    eng = sidecar.engine()
+                    disk = _shutil.disk_usage(sidecar.data_dir)
+                    models = [m for m in eng.catalog() if m.get("installed")]
+                    return self._send(200, {
+                        "data_dir": str(sidecar.data_dir),
+                        "models_dir": str(eng.dir),
+                        "data_bytes": _dir_size(sidecar.data_dir),
+                        "models_bytes": _dir_size(eng.dir),
+                        "disk_total_bytes": disk.total,
+                        "disk_free_bytes": disk.free,
+                        "folders": eng.list_folders()["folders"],
+                        "downloaded": [{
+                            "id": m["id"], "name": m["name"],
+                            "quant": m.get("quant"),
+                            "installed_gb": m.get("installed_gb"),
+                            "loaded": bool(m.get("loaded")),
+                        } for m in models],
+                    })
+                if path == "/hf/status" and self.command == "GET":
+                    # Hugging Face sign-in status only: whether a token
+                    # exists on this machine (env or the standard token
+                    # file). The token itself is never read out, sent
+                    # anywhere, or stored by LocalBotz.
+                    import os as _os
+                    token_file = Path.home() / ".cache" / "huggingface" / "token"
+                    signed_in = bool(_os.environ.get("HF_TOKEN")) or token_file.exists()
+                    return self._send(200, {
+                        "signed_in": signed_in,
+                        "source": "environment" if _os.environ.get("HF_TOKEN")
+                                  else "token file" if token_file.exists() else None,
+                    })
                 if path == "/usage" and self.command == "GET":
                     return self._send(200, sidecar.usage_summary())
                 if path == "/dashboard/stats" and self.command == "GET":

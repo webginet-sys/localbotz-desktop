@@ -8,6 +8,9 @@ export type ViewId =
   | "hub"
   | "models"
   | "connections"
+  | "videokit"
+  | "youtube"
+  | "guide"
   | "settings";
 
 export interface Tab {
@@ -29,19 +32,29 @@ export const NAV_ITEMS: { id: ViewId; label: string; icon: string }[] = [
   { id: "hub", label: "Hub", icon: "🛰️" },
   { id: "models", label: "Models", icon: "🧠" },
   { id: "connections", label: "Connections", icon: "🔌" },
+  { id: "videokit", label: "Video Kit", icon: "🎬" },
+  { id: "youtube", label: "YouTube", icon: "▶️" },
+  { id: "guide", label: "Guide", icon: "📖" },
 ];
 
-export const SETTINGS_PAGES: { id: string; label: string }[] = [
-  { id: "general", label: "General" },
-  { id: "appearance", label: "Appearance" },
-  { id: "notifications", label: "Notifications" },
-  { id: "memory", label: "Memory" },
-  { id: "usage", label: "Usage" },
-  { id: "account", label: "Account" },
-  { id: "models", label: "Models" },
-  { id: "environment", label: "Environment" },
-  { id: "browser", label: "Browser" },
-  { id: "devices", label: "Devices" },
-  { id: "keyboard", label: "Keyboard shortcuts" },
-  { id: "about", label: "About" },
+export const SETTINGS_PAGES: { id: string; label: string; icon: string }[] = [
+  { id: "general", label: "General", icon: "⚙️" },
+  { id: "chat", label: "Chat", icon: "💬" },
+  { id: "storage", label: "Storage", icon: "🗄️" },
+  { id: "network", label: "Network", icon: "🌐" },
+  { id: "usage", label: "Usage", icon: "📊" },
+  { id: "about", label: "About", icon: "ℹ️" },
+];
+
+/** Extra LocalBotz settings kept below the main six. */
+export const SETTINGS_PAGES_MORE: { id: string; label: string; icon: string }[] = [
+  { id: "appearance", label: "Appearance", icon: "🎨" },
+  { id: "account", label: "Account", icon: "👤" },
+  { id: "models", label: "Models & providers", icon: "🧠" },
+  { id: "notifications", label: "Notifications", icon: "🔔" },
+  { id: "memory", label: "Memory", icon: "📝" },
+  { id: "environment", label: "Environment", icon: "🧪" },
+  { id: "browser", label: "Browser", icon: "🧭" },
+  { id: "devices", label: "Devices", icon: "💻" },
+  { id: "keyboard", label: "Keyboard shortcuts", icon: "⌨️" },
 ];

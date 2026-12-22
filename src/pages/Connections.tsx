@@ -100,9 +100,13 @@ export default function Connections({ readOnly }: { readOnly: boolean }) {
   const row = (tool: ConnectionTool) => (
     <div
       key={tool.id}
-      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-gray-200 px-3 py-2 dark:border-slate-700"
+      className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-3 first:border-t-0 dark:border-slate-800"
     >
-      <div>
+      <div className="flex items-center gap-3">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gray-900 text-base font-bold text-white dark:bg-slate-700">
+          {tool.name.slice(0, 1)}
+        </span>
+        <div>
         <span className="font-medium">{tool.name}</span>{" "}
         <span
           className={`rounded px-1.5 py-0.5 text-xs ${
@@ -113,7 +117,7 @@ export default function Connections({ readOnly }: { readOnly: boolean }) {
                 : "bg-gray-100 text-gray-600 dark:bg-slate-800 dark:text-gray-300"
           }`}
         >
-          {tool.status === "connected"
+          ● {tool.status === "connected"
             ? "Connected"
             : tool.status === "not_connected"
               ? "Not connected"
@@ -126,6 +130,7 @@ export default function Connections({ readOnly }: { readOnly: boolean }) {
             <code>{tool.config_path}</code>
           </div>
         )}
+        </div>
       </div>
       <div className="flex gap-2">
         {tool.status === "connected" ? (
@@ -220,16 +225,16 @@ export default function Connections({ readOnly }: { readOnly: boolean }) {
         <p className="mt-6 text-sm text-gray-500">Detecting installed tools…</p>
       ) : (
         <>
-          <h2 className="section-title mt-6">Installed on your machine</h2>
-          <div className="space-y-2">
+          <h2 className="mt-6 mb-2 text-xs font-bold uppercase tracking-wide text-gray-400">Installed on your machine</h2>
+          <div className="card !p-0 overflow-hidden">
             {installed.length ? installed.map(row) : (
               <p className="text-sm text-gray-500">No coding agents detected yet.</p>
             )}
           </div>
           {notInstalled.length > 0 && (
             <>
-              <h2 className="section-title mt-6">Not installed</h2>
-              <div className="space-y-2">{notInstalled.map(row)}</div>
+              <h2 className="mt-6 mb-2 text-xs font-bold uppercase tracking-wide text-gray-400">Not installed</h2>
+              <div className="card !p-0 overflow-hidden">{notInstalled.map(row)}</div>
             </>
           )}
         </>

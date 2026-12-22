@@ -10,6 +10,9 @@ import Library from "./pages/Library";
 import Hub from "./pages/Hub";
 import Models from "./pages/Models";
 import Connections from "./pages/Connections";
+import VideoKit from "./pages/VideoKit";
+import YouTubeResearch from "./pages/YouTubeResearch";
+import Guide from "./pages/Guide";
 import { hub } from "./lib/hub";
 import Settings from "./pages/settings/Settings";
 import { SETTINGS_PAGES, type Tab, type ViewId } from "./lib/nav";
@@ -29,7 +32,11 @@ function newTab(view: ViewId, settingsPage?: string, sessionId?: string): Tab {
       ? `Settings — ${SETTINGS_PAGES.find((p) => p.id === settingsPage)?.label ?? "General"}`
       : view === "sessions"
         ? `Session ${tabCounter}`
-        : view.charAt(0).toUpperCase() + view.slice(1);
+        : view === "videokit"
+          ? "Video Kit"
+          : view === "youtube"
+            ? "YouTube"
+            : view.charAt(0).toUpperCase() + view.slice(1);
   return { id: `tab-${tabCounter}`, title, view, settingsPage, sessionId };
 }
 
@@ -331,6 +338,11 @@ export default function App() {
           {activeTab.view === "connections" && (
             <Connections readOnly={readOnly} />
           )}
+          {activeTab.view === "videokit" && <VideoKit readOnly={readOnly} />}
+          {activeTab.view === "youtube" && (
+            <YouTubeResearch readOnly={readOnly} />
+          )}
+          {activeTab.view === "guide" && <Guide />}
           {activeTab.view === "settings" && (
             <Settings
               page={activeTab.settingsPage ?? "general"}

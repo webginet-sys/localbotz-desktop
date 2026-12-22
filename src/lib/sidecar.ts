@@ -390,6 +390,58 @@ async function requestStream<T>(
   }
 }
 
+// -- Video Kit -------------------------------------------------------
+export type VoiceProvider = "elevenlabs" | "ai33" | "none";
+
+export interface VideoKitScene {
+  text: string;
+  media: string | null;
+  score: number | null;
+}
+
+export type VideoKitStep =
+  | string
+  | { name?: string; step?: string; status?: string; detail?: string; error?: string | null };
+
+export interface VideoKitProject {
+  id: string;
+  title: string;
+  script: string;
+  voice_provider: VoiceProvider | string;
+  voice_id: string;
+  media: string[];
+  scenes: VideoKitScene[];
+  status: string;
+  /** 0–100 (a 0–1 fraction is also tolerated by the UI). */
+  progress: number;
+  steps: VideoKitStep[];
+  output: string | null;
+  error: string | null;
+  encoder: string | null;
+  created_at: string | number;
+  updated_at: string | number;
+}
+
+export interface VideoKitCreate {
+  title: string;
+  script: string;
+  voice_provider: VoiceProvider;
+  voice_id: string;
+  media: string[];
+}
+
+/** Secret-store names for Video Kit / YouTube keys. Values are
+ * entered in the app only and never displayed back. */
+export const SECRET_ELEVENLABS = "elevenlabs-api-key";
+export const SECRET_AI33 = "ai33-api-key";
+export const SECRET_YOUTUBE = "youtube-api-key";
+
+// -- YouTube research -------------------------------------------------
+/** Research endpoints return JSON objects/arrays whose exact shape
+ * varies per tab; the page renders known fields as tables and falls
+ * back to a pretty-JSON summary. */
+export type YouTubeResult = Record<string, unknown> | unknown[];
+
 export const sidecar = {
   health: () => request<{ ok: boolean; version: string }>("GET", "/health"),
   device: () => request<DeviceInfo>("GET", "/device"),
@@ -475,6 +527,19 @@ export const sidecar = {
       "GET",
       `/secrets/present?name=${encodeURIComponent(name)}`,
     ),
+  getNetworkKey: () =>
+    request<{ value: string | null }>("GET", "/secrets/get?name=network-api-key"),
+  storage: () =>
+    request<{
+      data_dir: string; models_dir: string;
+      data_bytes: number; models_bytes: number;
+      disk_total_bytes: number; disk_free_bytes: number;
+      folders: string[];
+      downloaded: { id: string; name: string; quant: string | null;
+        installed_gb: number | null; loaded: boolean }[];
+    }>("GET", "/storage"),
+  hfStatus: () =>
+    request<{ signed_in: boolean; source: string | null }>("GET", "/hf/status"),
   deleteSecret: (name: string) =>
     request<{ ok: boolean }>("POST", "/secrets/delete", { name }),
   starters: () =>
@@ -823,6 +888,42 @@ export const sidecar = {
     request<LaunchAtLoginStatus>("GET", "/launch-at-login"),
   setLaunchAtLogin: (enabled: boolean) =>
     request<LaunchAtLoginStatus>("POST", "/launch-at-login", { enabled }),
+
+  // -- Video Kit ------------------------------------------------------
+  videokitCreate: (body: VideoKitCreate) =>
+    request<VideoKitProject | { project: VideoKitProject }>(
+      "POST",
+      "/videokit/projects",
+      body,
+    ),
+  videokitList: () =>
+    request<{ projects: VideoKitProject[] }>("GET", "/videokit/projects"),
+  videokitGet: (id: string) =>
+    request<VideoKitProject | { project: VideoKitProject }>(
+      "GET",
+      `/videokit/projects/${encodeURIComponent(id)}`,
+    ),
+  videokitRun: (id: string) =>
+    request<VideoKitProject | { project: VideoKitProject }>(
+      "POST",
+      `/videokit/projects/${encodeURIComponent(id)}/run`,
+      {},
+    ),
+
+  // -- YouTube research (official Data API, user's own key) ----------
+  youtubeOutliers: (channel: string) =>
+    request<YouTubeResult>("POST", "/youtube/outliers", { channel }),
+  youtubeTitles: (channel: string) =>
+    request<YouTubeResult>("POST", "/youtube/titles", { channel }),
+  youtubeCompetitors: (channels: string[]) =>
+    request<YouTubeResult>("POST", "/youtube/competitors", { channels }),
+  youtubeTrends: (region: string, categoryId: string) =>
+    request<YouTubeResult>("POST", "/youtube/trends", {
+      region,
+      category_id: categoryId,
+    }),
+  youtubeTranscript: (video: string) =>
+    request<YouTubeResult>("POST", "/youtube/transcript", { video }),
 };
 
 export interface RunStep {

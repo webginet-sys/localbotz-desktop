@@ -525,9 +525,65 @@ async function main() {
       && r.json.issues.some((i) => i.code === 'job_failures')
       && r.json.issues.every((i) => i.severity && i.title && i.fix));
 
-    // MCP server: initialize, tools/list, tools/call against this hub
+    // live snapshot for the control-room screens
+    r = await req(hubBase, 'GET', '/api/admin/live');
+    check('live endpoint requires admin auth', r.status === 401);
+    r = await req(hubBase, 'GET', '/api/admin/live', { token: admin });
+    const live = r.json;
+    check('live shape: providers/aliases/hubKeys/recent/jobs/alerts/totals',
+      r.status === 200
+      && Array.isArray(live.providers) && live.providers.some((p) => p.name === 'Mock B' && p.hasApiKey === true && !('apiKeyEnc' in p))
+      && Boolean(live.aliases['hub-cheap'])
+      && Array.isArray(live.hubKeys) && Array.isArray(live.recent)
+      && Array.isArray(live.jobs) && Array.isArray(live.alerts)
+      && Boolean(live.totals) && Boolean(live.counts));
+    const liveTester = live.hubKeys.find((k) => k.name === 'V03 Tester');
+    check('live hub-key month stats', Boolean(liveTester)
+      && liveTester.month.requests >= 4 && liveTester.month.tokens > 0
+      && liveTester.month.errors >= 1 && liveTester.month.estimatedCostUsd >= 0.0002);
+    check('live recent/jobs capped at 50, newest first',
+      live.recent.length <= 50 && live.jobs.length <= 50
+      && (live.recent.length < 2 || live.recent[0].timestamp >= live.recent[live.recent.length - 1].timestamp));
+    check('live job counts', live.counts.done >= 2 && live.counts.failed >= 1
+      && live.counts.queued === 0 && live.counts.running === 0 && live.counts.stalled === 0);
+    check('live totals', live.totals.requestsToday >= 4
+      && live.totals.requestsThisMonth >= live.totals.requestsToday
+      && live.totals.failoversThisMonth >= 1 && live.totals.errorsThisMonth >= 1
+      && live.totals.estimatedCostThisMonthUsd >= 0.0002
+      && live.totals.activeProviders >= 2 && live.totals.activeHubKeys >= 1);
+    check('live alerts are doctor issues', live.alerts.length > 0
+      && live.alerts.every((i) => i.severity && i.code && i.title));
+
+    // MCP server: initialize, tools/list, tools/call against this hub.
+    // A mock LocalBotz sidecar proves the youtube_* tools forward with
+    // the sidecar bearer token (the YouTube key itself never leaves
+    // the sidecar's secret store).
+    let sidecarAuth = null;
+    let sidecarPath = null;
+    const mockSidecar = http.createServer((req2, res) => {
+      let data = '';
+      req2.on('data', (c) => { data += c; });
+      req2.on('end', () => {
+        sidecarAuth = req2.headers.authorization;
+        sidecarPath = req2.url;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        if (req2.url === '/youtube/outliers') {
+          return res.end(JSON.stringify({
+            channel: { title: 'Mock Channel' }, median_views: 1000,
+            outlier_threshold_ratio: 3, outlier_count: 1,
+            videos: [{ title: 'Big Video', views: 9000, outlier_ratio: 9 }],
+          }));
+        }
+        return res.end(JSON.stringify({ ok: true }));
+      });
+    });
+    await new Promise((res2) => mockSidecar.listen(0, '127.0.0.1', res2));
     const mcp = spawn(process.execPath, [path.join(__dirname, '..', 'mcp-server.js')], {
-      env: { ...process.env, CREATOR_HUB_URL: hubBase, CREATOR_HUB_KEY: testerKey },
+      env: {
+        ...process.env, CREATOR_HUB_URL: hubBase, CREATOR_HUB_KEY: testerKey,
+        LOCALBOTZ_SIDECAR_URL: `http://127.0.0.1:${mockSidecar.address().port}`,
+        LOCALBOTZ_SIDECAR_TOKEN: 'test-sidecar-token',
+      },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     const mcpPending = new Map();
@@ -555,7 +611,8 @@ async function main() {
       mcp.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`);
       m = await mcpCall(2, 'tools/list', {});
       const toolNames = m.result.tools.map((t) => t.name);
-      check('mcp tools/list', ['hub_chat', 'hub_models', 'hub_usage', 'hub_health', 'hub_submit_job', 'hub_job_status']
+      check('mcp tools/list', ['hub_chat', 'hub_models', 'hub_usage', 'hub_health', 'hub_submit_job', 'hub_job_status',
+        'youtube_outliers', 'youtube_titles', 'youtube_competitors', 'youtube_trends', 'youtube_transcript']
         .every((n) => toolNames.includes(n)));
       m = await mcpCall(3, 'tools/call', { name: 'hub_models', arguments: {} });
       check('mcp hub_models call', m.result.isError === false && m.result.content[0].text.includes('hub-cheap'));
@@ -571,8 +628,18 @@ async function main() {
         else await new Promise((res2) => setTimeout(res2, 50));
       }
       check('mcp hub_job_status reaches done', mcpJobDone);
+      m = await mcpCall(6, 'tools/call', { name: 'youtube_outliers', arguments: { channel: '@mock' } });
+      check('mcp youtube_outliers forwards to sidecar', m.result.isError === false
+        && m.result.content[0].text.includes('Mock Channel')
+        && m.result.content[0].text.includes('9x')
+        && sidecarPath === '/youtube/outliers'
+        && sidecarAuth === 'Bearer test-sidecar-token');
+      m = await mcpCall(7, 'tools/call', { name: 'youtube_competitors', arguments: { channels: ['@only-one'] } });
+      check('mcp youtube_competitors validates 2-5 channels', m.result.isError === true
+        && /2-5/.test(m.result.content[0].text));
     } finally {
       mcp.kill('SIGTERM');
+      mockSidecar.close();
     }
 
     // restart persistence: jobs + keys survive a hub restart on same data dir
@@ -630,6 +697,34 @@ async function main() {
       token: testerKey, body: { model: 'hub-cheap', messages: [{ role: 'user', content: 'back' }] },
     });
     check('hub API works again after activation', r.status === 200);
+
+    // 12b. network settings (Settings > Network)
+    r = await req(hubBase, 'GET', '/api/admin/settings', { token: admin3 });
+    check('network defaults loopback + require key',
+      r.json.network.networkAccess === false && r.json.network.requireApiKey === true &&
+      r.json.network.listeningHost === '127.0.0.1');
+    r = await req(hubBase, 'PUT', '/api/admin/settings', { token: admin3,
+      body: { networkAccess: true, bindAddress: '0.0.0.0', remoteWebInterface: true } });
+    check('network access saved (HOST env override in tests)',
+      r.status === 200 && r.json.settings.networkAccess === true && r.json.restartRequired === false);
+    r = await req(hubBase, 'PUT', '/api/admin/settings', { token: admin3,
+      body: { bindAddress: '203.0.113.9' } });
+    check('foreign bind address rejected', r.status === 400);
+    r = await req(hubBase, 'POST', '/api/admin/network/key', { token: admin3 });
+    const netKey1 = r.json.key;
+    check('network key generated', r.status === 201 && netKey1.startsWith('lb_'));
+    r = await req(hubBase, 'GET', '/v1/models', { token: netKey1 });
+    check('network key works on /v1', r.status === 200);
+    r = await req(hubBase, 'POST', '/api/admin/network/key', { token: admin3 });
+    const netKey2 = r.json.key;
+    r = await req(hubBase, 'GET', '/v1/models', { token: netKey1 });
+    check('regenerated network key revokes old', r.status === 401 || r.status === 403);
+    r = await req(hubBase, 'PUT', '/api/admin/settings', { token: admin3,
+      body: { requireApiKey: false } });
+    r = await req(hubBase, 'GET', '/v1/models');
+    check('keyless loopback allowed when require off', r.status === 200);
+    await req(hubBase, 'PUT', '/api/admin/settings', { token: admin3,
+      body: { requireApiKey: true, networkAccess: false, bindAddress: '127.0.0.1', remoteWebInterface: false } });
 
     // 13. dashboard served, no external assets
     const dash = await fetch(`${hubBase}/`);

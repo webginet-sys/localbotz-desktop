@@ -4,11 +4,14 @@ import {
   HUB_PLAN_LIMITS,
   getHubInfo,
   hub,
+  type HubLive,
   type HubProvider,
   type HubStatus,
   type HubUsage,
 } from "../lib/hub";
 import type { LicenseState } from "../lib/types";
+import LiveMap from "../components/LiveMap";
+import AgentDashboard from "../components/AgentDashboard";
 import MachineCard from "../components/MachineCard";
 import UsageAnalytics from "../components/UsageAnalytics";
 import { getSidecarInfo } from "../lib/sidecar";
@@ -37,6 +40,34 @@ export default function Hub({
   const [hubUrl, setHubUrl] = useState("");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
+  // Live snapshot: one 5s poll feeds both the Live Map and the
+  // Agents dashboard. Pausable; a failed poll keeps the last good
+  // snapshot and only updates the error line.
+  const [live, setLive] = useState<HubLive | null>(null);
+  const [liveLoading, setLiveLoading] = useState(true);
+  const [liveError, setLiveError] = useState("");
+  const [livePaused, setLivePaused] = useState(false);
+  const [liveUpdated, setLiveUpdated] = useState<Date | null>(null);
+
+  const refreshLive = useCallback(async () => {
+    try {
+      const data = await hub.live();
+      setLive(data);
+      setLiveError("");
+      setLiveUpdated(new Date());
+    } catch (e) {
+      setLiveError((e as Error).message);
+    } finally {
+      setLiveLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshLive();
+    if (livePaused) return;
+    const timer = setInterval(() => void refreshLive(), 5000);
+    return () => clearInterval(timer);
+  }, [refreshLive, livePaused]);
 
   const plan = license.claims?.plan ?? "free";
   const limits = HUB_PLAN_LIMITS[plan];
@@ -190,6 +221,18 @@ export default function Hub({
             )}
           </div>
 
+          <LiveMap
+            live={live}
+            loading={liveLoading}
+            error={liveError}
+            paused={livePaused}
+            lastUpdated={liveUpdated}
+            onTogglePause={() => setLivePaused((v) => !v)}
+            onRefresh={() => void refreshLive()}
+          />
+
+          <AgentDashboard live={live} loading={liveLoading} error={liveError} />
+
           <div className="card mt-4">
             <h2 className="section-title">Model aliases — pick these in Sessions</h2>
             <div className="space-y-2">
@@ -300,7 +343,7 @@ export default function Hub({
               <li>{limits.cloudProviders ? "✓" : "🔒"} Cloud providers (Gemini, Claude, OpenAI, OpenRouter) — Pro &amp; Team</li>
               <li>{limits.mcp ? "✓" : "🔒"} MCP server for coding agents — Pro &amp; Team</li>
               <li>{limits.employeeKeys ? "✓" : "🔒"} Employee/agent hub keys with budgets — Team</li>
-              <li>{limits.videoKit ? "✓" : "🔒"} Video Kit — Team (coming)</li>
+              <li>{limits.videoKit ? "✓" : "🔒"} Video Kit — Team</li>
             </ul>
             <p className="mt-2 text-xs text-gray-500">
               Employee keys, routes, jobs and the Hub Doctor live in the full

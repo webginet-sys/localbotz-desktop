@@ -110,6 +110,108 @@ export interface HubStatus {
   };
 }
 
+/** One employee/agent hub key as reported by GET /api/admin/live.
+ * The plaintext key is never returned — only its prefix. */
+export interface HubLiveKey {
+  id: string;
+  name: string;
+  role: string;
+  prefix: string;
+  monthlyRequestBudget: number | null;
+  allowedAliases: string[];
+  enabled: boolean;
+  expiresAt: string | null;
+  requestsThisMonth: number;
+  month: {
+    requests: number;
+    tokens: number;
+    errors: number;
+    estimatedCostUsd: number;
+  };
+}
+
+/** A recent usage row. Field names beyond the common ones are
+ * rendered defensively, so extra fields are kept via the index. */
+export interface HubLiveUsageRow {
+  [key: string]: unknown;
+  ts?: string | number;
+  timestamp?: string | number;
+  createdAt?: string | number;
+  time?: string | number;
+  hubKeyName?: string;
+  keyName?: string;
+  agent?: string;
+  alias?: string;
+  model?: string;
+  provider?: string;
+  providerName?: string;
+  status?: string | number;
+  ok?: boolean;
+  tokens?: number;
+  totalTokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  latencyMs?: number;
+  estimatedCostUsd?: number;
+  error?: string | null;
+  failover?: boolean;
+}
+
+/** A queued/running/finished hub job (resource queue). */
+export interface HubLiveJob {
+  [key: string]: unknown;
+  id?: string;
+  title?: string;
+  name?: string;
+  type?: string;
+  status?: string;
+  progress?: number;
+  error?: string | null;
+  hubKeyName?: string;
+  agent?: string;
+  createdAt?: string | number;
+  startedAt?: string | number;
+  updatedAt?: string | number;
+  finishedAt?: string | number;
+}
+
+export interface HubLiveAlert {
+  severity: string;
+  title: string;
+  detail: string;
+  fix?: string;
+}
+
+export interface HubLiveProvider extends HubProvider {
+  requestsThisMonth?: number;
+  requests?: number;
+  month?: { requests?: number; tokens?: number; errors?: number; estimatedCostUsd?: number };
+}
+
+/** GET /api/admin/live — one snapshot for the Live Map + Agents
+ * dashboard, polled by the Hub page. */
+export interface HubLive {
+  providers: HubLiveProvider[];
+  /** alias -> ordered routes (failover order). An array form
+   * ({alias|id, routes}) is also tolerated by the UI. */
+  aliases:
+    | Record<string, { providerId: string; model: string }[]>
+    | { alias?: string; id?: string; routes?: { providerId: string; model: string }[] }[];
+  hubKeys: HubLiveKey[];
+  recent: HubLiveUsageRow[];
+  jobs: HubLiveJob[];
+  counts: { queued: number; running: number; done: number; failed: number; stalled: number };
+  alerts: HubLiveAlert[];
+  totals: Record<string, unknown> & {
+    requestsThisMonth?: number;
+    requestsToday?: number;
+    tokensThisMonth?: number;
+    errorsThisMonth?: number;
+    estimatedCostThisMonthUsd?: number;
+    perProvider?: Record<string, { requests?: number; tokens?: number; errors?: number }>;
+  };
+}
+
 let cached: HubInfo | null = null;
 
 declare global {
@@ -171,6 +273,28 @@ export const hub = {
       "/api/admin/aliases",
     ),
   usage: () => hubRequest<HubUsage>("GET", "/api/admin/usage"),
+  /** Live snapshot for the Live Map + Agents dashboard. Missing
+   * collections are normalised to empty ones so the UI can render
+   * empty states instead of crashing on a partial payload. */
+  live: async (): Promise<HubLive> => {
+    const raw = await hubRequest<Partial<HubLive>>("GET", "/api/admin/live");
+    return {
+      providers: Array.isArray(raw.providers) ? raw.providers : [],
+      aliases: raw.aliases ?? {},
+      hubKeys: Array.isArray(raw.hubKeys) ? raw.hubKeys : [],
+      recent: Array.isArray(raw.recent) ? raw.recent : [],
+      jobs: Array.isArray(raw.jobs) ? raw.jobs : [],
+      counts: {
+        queued: raw.counts?.queued ?? 0,
+        running: raw.counts?.running ?? 0,
+        done: raw.counts?.done ?? 0,
+        failed: raw.counts?.failed ?? 0,
+        stalled: raw.counts?.stalled ?? 0,
+      },
+      alerts: Array.isArray(raw.alerts) ? raw.alerts : [],
+      totals: raw.totals ?? {},
+    };
+  },
   usageAnalytics: (range: "today" | "all", model: string | null) =>
     hubRequest<HubUsageAnalytics>(
       "GET",
@@ -216,8 +340,26 @@ export const hub = {
       type: "magnitude",
       baseUrl: "http://127.0.0.1:10100/inference/v1",
     }),
-  setSettings: (patch: { unloadIdleMinutes?: number; memoryLimitGb?: number }) =>
-    hubRequest<{ settings: Record<string, unknown> }>("PUT", "/api/admin/settings", patch),
+  setSettings: (patch: {
+    unloadIdleMinutes?: number; memoryLimitGb?: number;
+    networkAccess?: boolean; bindAddress?: string;
+    requireApiKey?: boolean; remoteWebInterface?: boolean;
+  }) =>
+    hubRequest<{ settings: Record<string, unknown>; restartRequired?: boolean }>(
+      "PUT", "/api/admin/settings", patch),
+  networkStatus: () =>
+    hubRequest<{
+      settings: Record<string, unknown>;
+      network: {
+        networkAccess: boolean; bindAddress: string;
+        requireApiKey: boolean; remoteWebInterface: boolean;
+        listeningHost: string; port: number;
+        lanAddresses: { name: string; address: string }[];
+        networkKey: { exists: boolean; prefix: string | null };
+      };
+    }>("GET", "/api/admin/settings"),
+  regenerateNetworkKey: () =>
+    hubRequest<{ key: string; prefix: string }>("POST", "/api/admin/network/key"),
   /** Route an alias to a provider/model (keeps other aliases). */
   setAliasRoute: async (alias: string, providerId: string, model: string) => {
     const current = await hub.aliases();

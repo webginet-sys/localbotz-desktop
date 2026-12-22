@@ -352,7 +352,8 @@ fn main() {
                 no_console_window(&mut cmd);
                 cmd.arg(&server_js)
                     .env("PORT", hub_port_value.to_string())
-                    .env("HOST", "127.0.0.1")
+                    // No HOST env: hub binds per Settings > Network
+                    // (loopback unless network access is enabled).
                     .env("CREATOR_HUB_MERGED", "1")
                     .env("CREATOR_HUB_LOCAL_TOKEN", &hub_info.token)
                     .env("CREATOR_HUB_DATA_DIR", &data_dir);
