@@ -117,6 +117,11 @@ export default function Guide() {
           <li><strong>Auto-capture</strong> (opt-in) extracts candidate memories from finished Team Chat runs with hub-cheap into a Review queue — nothing is saved until you approve, edit or reject it. MCP <span className={code}>memory_add</span> uses the same queue; <span className={code}>memory_forget</span> needs your explicit approval.</li>
           <li><strong>Semantic search</strong> is optional: set an embedding model in Memory settings and vectors come from the hub <span className={code}>/v1/embeddings</span> route with your own provider key. Without it, search is local full-text and results say which method ranked them.</li>
           <li>Secrets are refused at save time — keys and passwords belong in the secret store. Memories export/import as JSON (deduped by content hash) and ride inside the encrypted backup.</li>
+          <li><strong>Memory types:</strong> episodic (events, decisions, tasks), semantic (facts, people, projects, preferences), procedural (lessons/how-to) and working (short-lived scratch space for one session, auto-expires after its TTL). The type is picked from the kind unless you choose one.</li>
+          <li><strong>Hybrid search</strong> combines embeddings, full-text BM25, keyword overlap and a knowledge-graph boost, then reranks by recency, pin, use-count and trust — every result shows its score breakdown. The <strong>Graph</strong> tab draws entities/relations extracted on save; click a node for its memories.</li>
+          <li><strong>Temporal validity:</strong> Supersede saves a newer version of a fact and keeps the old one as history; the as-of date filter searches facts as they were valid then. Consolidation (dry-run first, nightly optional) dedupes, merges near-duplicates, proposes episodic summaries, archives stale unused memories and flags conflicts into Review.</li>
+          <li><strong>Safety:</strong> memories carry a source trust level and an integrity hash verified on read — a tampered row is quarantined and never recalled. Agent/project contexts only ever see user + team + their own scope.</li>
+          <li><strong>Connectors &amp; benchmark:</strong> optional Cognee / Mem0 / Zep / Letta / Qdrant / Chroma / Neo4j mirrors (your keys, secret store, self-hosted URLs welcome; pulls land in Review) — local stays the default. The Benchmark tab measures recall hit rate@k and latency on a seeded sample set.</li>
         </ul>
       </div>
 
@@ -205,6 +210,31 @@ export default function Guide() {
           <li><strong>Tasks by name:</strong> assign in plain words; codes carry the type (V-0012 video, M marketing, C code). Answers and files save with the task, follow-ups stay in-thread, and batches queue many prompts. Studio image/video uses your configured providers — no key means a plain message, never a fake asset.</li>
           <li><strong>Change model, keep the employee:</strong> identity, memory, skills and history move over with a summary carry-over note.</li>
           <li><strong>Agent access:</strong> MCP tools (employee_list, task_create, task_wait, task_reply, employee_set_model), REST /v1/employees + /v1/tasks with OpenAPI, and CLI (localbotz assign @maya &quot;…&quot;, localbotz wait V-0012, localbotz employees) — all gated by per-agent keys with read/generate/staff scopes, an audit log and a pause kill switch in Set up &amp; access.</li>
+        </ul>
+      </div>
+
+
+      <div className={section}>
+        <h2 className="section-title">Life Tracking &amp; Analytics</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Trackers</strong> for nutrition, water, habits, health, finance, sleep and workout — plus custom trackers with your own fields, units, daily goals and streaks. Everything is stored in a local SQLite file on this computer.</li>
+          <li><strong>Quick log by chat:</strong> type “drank 500ml water” or “spent 200 on fuel”; the hub model (or the built-in parser offline) proposes an entry and <strong>nothing saves until you confirm</strong>. <strong>Photo log:</strong> upload a food or activity photo and a vision provider estimates calories/macros — always labelled an estimate, always confirm-first. Estimates are not medical advice.</li>
+          <li><strong>Analytics:</strong> line/bar/area/pie charts over 7/30/90 days, totals and streaks, category breakdowns (spending by category), correlations such as sleep vs workout (correlation, not causation), and AI improvement suggestions.</li>
+          <li><strong>Ask AI</strong> answers questions over your data through a validated, parameterized query — a model never runs raw SQL. Link a tracker to an Office goal or a daily reminder, see the daily summary on the Feed card, import/export CSV, or delete everything from Data &amp; Privacy. Agents use MCP <code>track_log</code> / <code>track_query</code> with the same confirm-first rule.</li>
+        </ul>
+      </div>
+
+
+      <div className={section}>
+        <h2 className="section-title">Fleet, Super-Agents &amp; Marketplace</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Fleet / Agent IDE:</strong> every bot and employee with live status, schedules and triggers (weekday/time, webhook, GitHub PR and failing-check events), automations such as nightly dependency updates and weekly triage, and full run history. Approval-required automations ping you instead of running.</li>
+          <li><strong>Chat or Terminal:</strong> run installed CLI agents (Claude Code, Codex, OpenCode, Pi, Cline) in split panes beside browser and diff, move a conversation between chat and terminal, save layouts, dictate prompts, and jump anywhere with Ctrl+K. <strong>Orchestrate</strong> splits a big task across workers in git worktrees and merges results for your review; diff line comments go back to the agent, and GitHub/Linear issues can start their own workspace.</li>
+          <li><strong>Design Mode</strong> picks an element in a browser preview and copies its HTML, styles and selector into agent chat. <strong>Run anywhere:</strong> SSH hosts with your key path (remote runs need approval) and a mobile companion — pair by QR/code, approve or reply from your phone. Pairing codes expire in 10 minutes.</li>
+          <li><strong>Super-Agents:</strong> onboarding (Day 1 reads sources you select, Week 1 first task), expertise scores from accepted/corrected work, lessons from corrections through a review queue, speak-up/stay-quiet rules per channel, morning brief, and proactive proposals for unassigned tasks that wait for approval. Channel bots for Discord/Slack/Telegram/WhatsApp Business/LINE/Feishu use official tokens stored in the secret store, with webhook signature checks and reply-in-thread.</li>
+          <li><strong>Pages &amp; Resource Library:</strong> long Markdown documents co-written with agents (edit proposals, version history, restore) and RAG answers over your documents/images/drafts with citations. Team modes: sequential, parallel, iterative and debate.</li>
+          <li><strong>Marketplace:</strong> Agents / MCP Servers / Skills with ratings, activity and stability. Installs validate manifest, checksum and safety scan — scripts never auto-run. Publish your own as an export package with a submit guide to the localbotz-skills repo.</li>
+          <li><strong>Advanced Memory:</strong> episodic/semantic/procedural/working types, hybrid search with score explanations, knowledge-graph view, temporal validity and as-of search, consolidation with conflict review, integrity/trust/isolation guards, optional external memory connectors with your keys, and a recall benchmark.</li>
         </ul>
       </div>
 

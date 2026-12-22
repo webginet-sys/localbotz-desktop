@@ -34,6 +34,10 @@ export type ViewId =
   | "outreach"
   | "marketing"
   | "employees"
+  | "track"
+  | "fleet"
+  | "superagents"
+  | "marketplace"
   | "quotations"
   | "invoices"
   | "email"
@@ -108,6 +112,10 @@ export const NAV_SECTIONS: NavSection[] = [
       { id: "outreach", label: "Outreach", icon: "📣" },
       { id: "marketing", label: "Marketing Studio", icon: "🎨" },
       { id: "employees", label: "AI Employees", icon: "👥" },
+      { id: "track", label: "Life Tracking", icon: "❤️" },
+      { id: "fleet", label: "Fleet / Agent IDE", icon: "🚀" },
+      { id: "superagents", label: "Super-Agents", icon: "🦸" },
+      { id: "marketplace", label: "Marketplace", icon: "🛍️" },
       { id: "quotations", label: "Quotations", icon: "🧾" },
       { id: "invoices", label: "Invoices", icon: "💵" },
       { id: "email", label: "Email", icon: "✉️" },
