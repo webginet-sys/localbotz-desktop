@@ -57,6 +57,7 @@ import Track from "./pages/Track";
 import Fleet from "./pages/Fleet";
 import SuperAgents from "./pages/SuperAgents";
 import Marketplace from "./pages/Marketplace";
+import AgentsCatalog from "./pages/AgentsCatalog";
 import BuiltinTools from "./pages/BuiltinTools";
 import Workspaces from "./pages/Workspaces";
 import { hub } from "./lib/hub";
@@ -510,6 +511,9 @@ export default function App() {
           )}
           {activeTab.view === "builtintools" && (
             <PagePad><BuiltinTools readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "agentscatalog" && (
+            <PagePad><AgentsCatalog readOnly={readOnly} /></PagePad>
           )}
           {activeTab.view === "marketplace" && (
             <PagePad><Marketplace readOnly={readOnly} /></PagePad>
