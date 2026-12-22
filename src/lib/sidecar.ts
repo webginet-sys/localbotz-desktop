@@ -198,6 +198,71 @@ export interface ConnectionTool {
   install_url: string;
 }
 
+export interface GitProfileInput {
+  label: string;
+  name: string;
+  email: string;
+  gh_username: string;
+  ssh_key_path: string;
+}
+
+export interface GitProfile extends GitProfileInput {
+  id: string;
+  active?: boolean;
+}
+
+export interface GitAccountsStatus {
+  git: { installed: boolean; version: string | null; path: string | null };
+  global: {
+    name: string | null;
+    email: string | null;
+    credential_helper: string | null;
+    ssh_command: string | null;
+  };
+  repo: {
+    path: string;
+    name: string | null;
+    email: string | null;
+    ssh_command: string | null;
+  } | null;
+  gh: {
+    installed: boolean;
+    path: string | null;
+    accounts: { host: string; username: string; active: boolean }[];
+  };
+  ssh_keys: {
+    name: string;
+    path: string;
+    has_public: boolean;
+    fingerprint: string | null;
+    type: string | null;
+    bits: number | null;
+  }[];
+  github_known_host: boolean;
+  profiles: GitProfile[];
+  backups: {
+    id: string;
+    ts: number;
+    scope: string;
+    repo_path: string | null;
+    profile_label: string;
+  }[];
+}
+
+export interface GitProfilePreview {
+  profile: GitProfile;
+  scope: string;
+  repo_path: string | null;
+  changes: string[];
+  commands: string[];
+  previous: {
+    name: string | null;
+    email: string | null;
+    ssh_command: string | null;
+    gh_active: string | null;
+  };
+}
+
 export interface HfQuant {
   file: string;
   quant: string;
@@ -563,6 +628,27 @@ export const sidecar = {
   connectionDisconnect: (tool: string) =>
     request<{ ok: boolean; removed?: boolean; note?: string }>(
       "POST", "/connections/disconnect", { tool }),
+  gitAccountsStatus: (repo?: string) =>
+    request<GitAccountsStatus>(
+      "GET", `/git-accounts/status${repo ? `?repo=${encodeURIComponent(repo)}` : ""}`),
+  gitProfileAdd: (p: GitProfileInput) =>
+    request<{ profile: GitProfile }>("POST", "/git-accounts/profiles", p),
+  gitProfileUpdate: (id: string, p: GitProfileInput) =>
+    request<{ profile: GitProfile }>(
+      "POST", "/git-accounts/profiles/update", { id, ...p }),
+  gitProfileDelete: (id: string) =>
+    request<{ deleted: string }>(
+      "POST", "/git-accounts/profiles/delete", { id }),
+  gitProfilePreview: (id: string, scope: string, repoPath?: string) =>
+    request<GitProfilePreview>("POST", "/git-accounts/preview",
+      { id, scope, repo_path: repoPath || null }),
+  gitProfileApply: (id: string, scope: string, repoPath?: string) =>
+    request<{ applied: string; backup_id: string }>(
+      "POST", "/git-accounts/apply",
+      { id, scope, repo_path: repoPath || null }),
+  gitProfileRestore: (backupId: string) =>
+    request<{ restored: string }>(
+      "POST", "/git-accounts/restore", { backup_id: backupId }),
   engineHfSearch: (q: string, filter: string) =>
     request<{ ok: boolean; results: HfModel[]; error?: string }>(
       "GET", `/engine/hf/search?q=${encodeURIComponent(q)}&filter=${filter}`),

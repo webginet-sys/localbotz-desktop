@@ -105,6 +105,7 @@ class Sidecar:
         self._engine = None  # engine.EngineManager, created on first use
         self._videokit = None  # videokit.VideoKit, created on first use
         self._youtube = None  # youtube_research.YouTubeResearch (lazy)
+        self._git_accounts = None  # git_accounts.GitAccounts (lazy)
         self._init_db()
 
     def run_manager(self):
@@ -176,6 +177,16 @@ class Sidecar:
             self._youtube = YouTubeResearch(
                 secret_getter=lambda name: self.get_secret(name))
         return self._youtube
+
+    def git_accounts(self):
+        """Git account switcher (lazy). Profiles live in the app data
+        folder; tokens stay in gh / the OS credential manager and
+        private SSH keys are never read."""
+        if self._git_accounts is None:
+            from git_accounts import GitAccounts
+
+            self._git_accounts = GitAccounts(self.data_dir)
+        return self._git_accounts
 
     # -- database ------------------------------------------------------
     def _connect(self) -> sqlite3.Connection:
@@ -1461,6 +1472,41 @@ def make_handler(sidecar: Sidecar):
                     except ValueError as e:
                         return self._send(400, {"error": str(e)})
                     return self._send(404, {"error": f"Unknown connections route: {path}"})
+                if path.startswith("/git-accounts"):
+                    from git_accounts import GitAccountsError
+                    from urllib.parse import parse_qs, urlparse
+
+                    ga = sidecar.git_accounts()
+                    try:
+                        if path == "/git-accounts/status" and self.command == "GET":
+                            repo = (parse_qs(urlparse(self.path).query)
+                                    .get("repo") or [None])[0]
+                            return self._send(200, ga.status(repo))
+                        body = self._body() if self.command == "POST" else {}
+                        if path == "/git-accounts/profiles" and self.command == "POST":
+                            return self._send(200, {"profile": ga.add_profile(body)})
+                        if path == "/git-accounts/profiles/update" and self.command == "POST":
+                            return self._send(200, {"profile": ga.update_profile(
+                                str(body.get("id") or ""), body)})
+                        if path == "/git-accounts/profiles/delete" and self.command == "POST":
+                            return self._send(200, ga.delete_profile(
+                                str(body.get("id") or "")))
+                        if path == "/git-accounts/preview" and self.command == "POST":
+                            return self._send(200, ga.preview(
+                                str(body.get("id") or ""),
+                                str(body.get("scope") or "global"),
+                                body.get("repo_path") or None))
+                        if path == "/git-accounts/apply" and self.command == "POST":
+                            return self._send(200, ga.apply(
+                                str(body.get("id") or ""),
+                                str(body.get("scope") or "global"),
+                                body.get("repo_path") or None))
+                        if path == "/git-accounts/restore" and self.command == "POST":
+                            return self._send(200, ga.restore(
+                                str(body.get("backup_id") or "")))
+                    except GitAccountsError as e:
+                        return self._send(400, {"error": str(e)})
+                    return self._send(404, {"error": f"Unknown git-accounts route: {path}"})
                 if path == "/updates/github" and self.command == "GET":
                     # GitHub Releases check (Settings -> About). Reports
                     # state + links only; never downloads/installs.

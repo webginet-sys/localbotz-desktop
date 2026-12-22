@@ -10,6 +10,7 @@ import Library from "./pages/Library";
 import Hub from "./pages/Hub";
 import Models from "./pages/Models";
 import Connections from "./pages/Connections";
+import GitAccounts from "./pages/GitAccounts";
 import VideoKit from "./pages/VideoKit";
 import YouTubeResearch from "./pages/YouTubeResearch";
 import Guide from "./pages/Guide";
@@ -32,11 +33,13 @@ function newTab(view: ViewId, settingsPage?: string, sessionId?: string): Tab {
       ? `Settings — ${SETTINGS_PAGES.find((p) => p.id === settingsPage)?.label ?? "General"}`
       : view === "sessions"
         ? `Session ${tabCounter}`
-        : view === "videokit"
-          ? "Video Kit"
-          : view === "youtube"
-            ? "YouTube"
-            : view.charAt(0).toUpperCase() + view.slice(1);
+        : view === "gitaccounts"
+          ? "Git Accounts"
+          : view === "videokit"
+            ? "Video Kit"
+            : view === "youtube"
+              ? "YouTube"
+              : view.charAt(0).toUpperCase() + view.slice(1);
   return { id: `tab-${tabCounter}`, title, view, settingsPage, sessionId };
 }
 
@@ -337,6 +340,9 @@ export default function App() {
           )}
           {activeTab.view === "connections" && (
             <Connections readOnly={readOnly} />
+          )}
+          {activeTab.view === "gitaccounts" && (
+            <GitAccounts readOnly={readOnly} />
           )}
           {activeTab.view === "videokit" && <VideoKit readOnly={readOnly} />}
           {activeTab.view === "youtube" && (

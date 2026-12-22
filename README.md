@@ -61,6 +61,11 @@ Your prompts, files and outputs stay on your computer.
 - 🔌 **One-click Connections** — Pi, OpenCode, Hermes, OpenClaw, Codex,
   Claude Code, Oh My Pi and Cline connect to the Hub API + MCP in one click,
   with config backup before any change.
+- 🔀 **Git Accounts** — save work/personal/client git profiles and switch
+  git name/email, SSH key and GitHub CLI account together, globally or per
+  repository. Exact commands are previewed first and previous values are
+  backed up for restore; tokens stay in `gh` / the OS credential manager
+  and private keys are never read.
 - 📊 **Usage & cost, clearly** — token activity heatmap, input/cached/output
   tokens, requests, generation speed, time-to-first-token, estimated spend.
 - 🔒 **Private by design** — local-first; cloud calls use *your* official
@@ -80,6 +85,7 @@ Until then, these are the screens in the app today:
 | **Models** | Your models + Explore, LocalBotz Picks, Hugging Face search |
 | **Hub** | Providers, alias routes, failover, requests and cost |
 | **Connections** | Coding agents detected, one-click connect |
+| **Git Accounts** | Git identity profiles, one-click switch with backup/restore |
 | **Usage** | Token heatmap, speed, time-to-first-token |
 | **Sessions** | Chat with local or cloud models, tools and artifacts |
 

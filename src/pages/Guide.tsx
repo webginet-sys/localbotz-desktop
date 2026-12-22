@@ -101,6 +101,15 @@ export default function Guide() {
       </div>
 
       <div className={section}>
+        <h2 className="section-title">Git Accounts</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li>Profiles (label, git name/email, optional GitHub username and SSH key) live in the app data folder (<span className={code}>git-profiles.json</span>); the sidecar module is <span className={code}>sidecar/git_accounts.py</span>.</li>
+          <li>Switching previews the exact commands first, backs up the previous values, then runs <span className={code}>git config</span> (global or repository-local), pins <span className={code}>core.sshCommand</span> when a key is chosen, and runs <span className={code}>gh auth switch</span> when the GitHub CLI is installed. Restore puts the backed-up values back.</li>
+          <li>Tokens stay in the GitHub CLI / OS credential manager and are never read or stored; private SSH keys are never opened — only key names and public fingerprints are shown. All commands run as argv arrays, never through a shell.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
         <h2 className="section-title">Run the tests</h2>
         <pre className={pre}>{`npm run build        # TypeScript + frontend bundle (must be clean)
 npm run test:hub     # Creator Hub: providers, aliases, keys, budgets
