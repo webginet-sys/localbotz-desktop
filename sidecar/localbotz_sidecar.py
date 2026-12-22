@@ -139,6 +139,7 @@ class Sidecar:
         self._labels_store = None
         self._workspaces_store = None
         self._builtin_tools_store = None
+        self._agents_catalog_store = None
         # Vault passphrase from a successful unlock, kept in memory
         # only so an encrypted backup can be made with the same
         # passphrase the UI promises ("you need your passphrase to
@@ -547,6 +548,13 @@ class Sidecar:
             self._marketplace_store = make_marketplace(self)
         return self._marketplace_store
 
+    def agents_catalog_store(self):
+        if self._agents_catalog_store is None:
+            from agents_catalog import make_agents_catalog
+
+            self._agents_catalog_store = make_agents_catalog(self)
+        return self._agents_catalog_store
+
     def labels_store(self):
         if self._labels_store is None:
             from labels import LabelsStore
@@ -611,6 +619,7 @@ class Sidecar:
         self._labels_store = None
         self._workspaces_store = None
         self._builtin_tools_store = None
+        self._agents_catalog_store = None
         self._file_library = None
         self._vault_passphrase = None
 
@@ -5144,7 +5153,7 @@ def _employees_routes(sidecar, method, path, query, body):
 _WIRED_PREFIXES = (
     "/office/", "/library/drawings", "/library/docs/",
     "/integrations/", "/feed", "/ideas", "/vault/", "/permissions",
-    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/", "/track/", "/fleet/", "/superagents/", "/marketplace/", "/profile", "/service-models", "/labels/", "/workspaces/", "/builtin-tools/", "/skill-import/",
+    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/", "/track/", "/fleet/", "/superagents/", "/marketplace/", "/profile", "/service-models", "/labels/", "/workspaces/", "/builtin-tools/", "/skill-import/", "/agents-catalog",
 )
 
 
@@ -5240,6 +5249,13 @@ def _wired_dispatch(sidecar, method, path, query, body):
             result = skill_import_routes(
                 sidecar.skill_import_store(), method, path, query,
                 body)
+        elif path == "/agents-catalog" or \
+                path.startswith("/agents-catalog/"):
+            from agents_catalog import agents_catalog_routes
+
+            result = agents_catalog_routes(
+                sidecar.agents_catalog_store(), method, path,
+                query, body)
         elif path.startswith("/workspaces/"):
             from workspaces import workspaces_routes
 

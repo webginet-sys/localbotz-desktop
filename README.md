@@ -385,6 +385,16 @@ Your prompts, files and outputs stay on your computer.
   mutating actions. Sending messages and credential fills always
   ask; secret values are never shown to agents. Callable over MCP
   (`builtin_tools_list` / `builtin_tool_call`).
+- 🧑‍🚀 **Agents catalog** — All / Verified / Public tabs, search,
+  three Featured cards, and 13 categories (product, operations,
+  engineering, content, marketing, design, learning, business,
+  sales, finance/legal, people/HR, creator economy, personal
+  life) with counts and a View-all page per category. 100+
+  Webginet-verified ready agents; the + button adds one as an
+  AI Employee with its full system prompt, skills preset and
+  built-in tools preset. Public agents come from the
+  Marketplace registry with their author and are validated
+  (manifest, checksum, safety scan) before adding.
 - 🛍️ **Marketplace** — Agents / MCP Servers / Skills tabs with
   ratings, activity and stability; install to workspace with
   manifest/checksum/safety validation (scripts never auto-run),
