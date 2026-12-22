@@ -165,13 +165,29 @@ Your prompts, files and outputs stay on your computer.
   connectors (Gmail, Calendar, Drive, Instagram, WhatsApp Business,
   Shopify, Stripe and more) with official OAuth/API-key connect flows,
   and a browser task page with step log, pause/takeover and approval
-  before sign-in, submit, download, upload or payment.
+  before sign-in, submit, download, upload or payment. Engine picker:
+  built-in fetch, optional user-installed Lightpanda (AGPL, separate
+  process — never bundled; CDP serve on 127.0.0.1, fetch dump
+  html/markdown/structured_data/png/pdf, MCP goto/tree/click/fill/
+  extract with isolated sessions, robots.txt obeyed by default,
+  telemetry disabled, record/replay scripts, local benchmark or a
+  labelled vendor claim; Windows via WSL2/Docker), or your Chrome/
+  Edge already running with --remote-debugging-port (CDP).
 
 - 💻 **Coding Agent** — open a project folder and give a task in plain
   words. A specialized pipeline (Context finder → Planner →
   Implementer → Reviewer → Tester) runs on your hub aliases or local
   model and returns a diff you accept or reject file by file, with
   per-turn undo. Commands, tests and commits need your approval tick.
+  Coding guidelines (think before coding, simplicity first, surgical
+  changes, goal-driven execution) are injected by default — toggle in
+  the Coding Agent page; also on by default for Engineering AI
+  Employees and available as the `coding-guidelines` skill in
+  localbotz-skills. Project instructions generator creates/appends
+  AGENTS.md / CLAUDE.md / .cursor/rules with detected language and
+  test command, preview diff + approval, existing content preserved.
+  A diff checker warns on unrelated files, large diffs and
+  unrequested dead-code removal.
   Run 2–4 agents in parallel git worktrees, compare their diffs and
   merge the best one.
 - 🛠️ **App Builder** — describe a website or app and get real project
@@ -222,6 +238,48 @@ Your prompts, files and outputs stay on your computer.
   structured task. Export/import feedback packages (JSON + images
   zip); MCP `feedback_list` / `feedback_get`. Annotations are stored
   separately — originals are never modified.
+- 📣 **Outreach & Lead Generation** — Today / Outbound / Inbound /
+  People & Companies / Calendar / Numbers / Set up. Find companies
+  free via OpenStreetMap (category + city) or CSV import; paid
+  sources show the estimated cost and ask before any run. Buying
+  signals are read from the company's own website
+  (robots-respecting, rate-limited, no model cost) and only used
+  once you confirm them; decision makers are people named on
+  company pages (max 2, source saved). Email status is verified /
+  risky / guess / invalid and only verified addresses can send.
+  Personal sequences draft into an approval Outbox — nothing sends
+  without your approval (autopilot is opt-in with its own cap) —
+  with pre-send checks, daily limit, office-hours window, pause
+  kill switch, immediate opt-out suppression and a legal /
+  deliverability guide.
+- 🎨 **Marketing Studio** — Business DNA from a website scan
+  (colors, fonts, tone, tagline, images, products) with a
+  completeness score, guided from-scratch builder, doc/photo
+  seeding and fictional sample templates. Campaigns turn a plain
+  goal into 4–6 on-brand editable assets (Instagram/Facebook/
+  LinkedIn, ad, YouTube thumbnail, email banner) with copy,
+  hashtags/SEO, PNG/SVG download, Library save and posting
+  reminders. Photoshoot variations via your own OpenAI/Gemini
+  image key or honest local enhancement; photos → vertical promo
+  video, highlight reels and looping animations; website and
+  brand-book generators from the DNA.
+- 👥 **AI Employees** — a team that runs on your hub provider
+  APIs / local models (never consumer chat accounts). Each
+  employee (@handle, role, department) owns editable
+  IDENTITY.md / SOUL.md / MEMORY.md + memory/ + skills/ files,
+  30-snapshot backups and zip export. Assign tasks by name in
+  plain words (codes like V-0012 by type), follow up in-thread,
+  queue batches, and generate studio image/video briefs through
+  your configured providers. Change model/provider and the
+  employee — identity, memory, skills, history — moves with a
+  summary carry-over. One-click marketing/sales/engineering/
+  creative/research team templates. Other agents assign work via
+  MCP (`employee_list`, `task_create`, `task_wait`, `task_reply`,
+  `employee_set_model`), REST `/v1/employees` + `/v1/tasks`
+  (OpenAPI at `/v1/openapi.json`) or the CLI (`localbotz assign
+  @maya "…"`, `localbotz wait V-0012`, `localbotz employees`),
+  gated by per-agent keys (read/generate/staff scopes), an audit
+  log and a pause kill switch.
 
 ## Screenshots
 
@@ -244,6 +302,9 @@ Until then, these are the screens in the app today:
 | **Add from link** | Paste a link → review plain-language draft → install |
 | **Backup & Safety** | Encrypted backup export/import, emergency stop |
 | **Office** | Goals, Meeting Board, meetings, tasks, sales, email, files |
+| **Outreach** | Lead discovery, signals, approval outbox, replies, inbound, funnel |
+| **Marketing Studio** | Business DNA, campaigns, photoshoot, promo video, brand book |
+| **AI Employees** | Team on hub models, identity/memory/skills files, task codes, MCP/REST/CLI |
 | **Quotations / Invoices** | Items, tax, convert quote → invoice, payments, export |
 | **Reminders** | Quick add, repeat/snooze, auto-reminders, bell |
 | **Drawings** | Canvas, CCTV symbols/templates, DXF/DWG, export |

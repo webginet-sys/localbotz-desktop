@@ -237,6 +237,46 @@ const TOOLS = [
       required: ['sheet_id'],
     },
   },
+  {
+    name: 'employee_list',
+    description: 'List AI Employees (@handle, role, department, model, open tasks). Employees run on hub provider APIs / local models.',
+    inputSchema: { type: 'object', properties: {
+      department: { type: 'string', description: 'Optional department filter' } } },
+  },
+  {
+    name: 'task_create',
+    description: 'Assign a task to an AI Employee by @handle in plain words. Returns a task code like V-0012 with the answer (or queued status with background=true).',
+    inputSchema: { type: 'object', properties: {
+      employee: { type: 'string', description: 'Employee @handle, e.g. maya' },
+      prompt: { type: 'string', description: 'The task in plain words' },
+      type: { type: 'string', description: 'video|image|writing|code|research|marketing|sales|design|ops|general (sets code prefix)' },
+      background: { type: 'boolean', description: 'Queue and return immediately; use task_wait' } },
+      required: ['employee', 'prompt'] },
+  },
+  {
+    name: 'task_wait',
+    description: 'Wait for / check an AI Employee task by code (e.g. V-0012) and return status + answer.',
+    inputSchema: { type: 'object', properties: {
+      code: { type: 'string', description: 'Task code' },
+      timeout: { type: 'number', description: 'Seconds to wait (default 120)' } },
+      required: ['code'] },
+  },
+  {
+    name: 'task_reply',
+    description: 'Send a follow-up reply on an AI Employee task; the employee answers in the same thread.',
+    inputSchema: { type: 'object', properties: {
+      code: { type: 'string', description: 'Task code' },
+      message: { type: 'string', description: 'Follow-up message' } },
+      required: ['code', 'message'] },
+  },
+  {
+    name: 'employee_set_model',
+    description: 'Change an AI Employee model/provider. Identity, memory, skills and task history are kept, with a summary carry-over.',
+    inputSchema: { type: 'object', properties: {
+      employee: { type: 'string', description: 'Employee @handle' },
+      model: { type: 'string', description: 'New hub alias or model, e.g. hub-quality' } },
+      required: ['employee', 'model'] },
+  },
 ];
 
 async function hubFetch(path, { method = 'GET', body, auth = true } = {}) {
@@ -263,16 +303,16 @@ async function hubFetch(path, { method = 'GET', body, auth = true } = {}) {
 // YouTube research lives in the LocalBotz sidecar (it holds the
 // user's YouTube Data API key in the secret store). Forward there;
 // surface a clear, actionable error when the sidecar or key is missing.
-async function sidecarFetch(path, body) {
+async function sidecarFetch(path, body, method = 'POST') {
   if (!SIDECAR_TOKEN) {
     throw new Error('LOCALBOTZ_SIDECAR_TOKEN env var is not set, so the youtube_*/memory_* tools cannot reach the LocalBotz sidecar. Start LocalBotz and pass its per-launch sidecar token (LOCALBOTZ_SIDECAR_URL defaults to http://127.0.0.1:18721).');
   }
   let r;
   try {
     r = await fetch(SIDECAR_URL + path, {
-      method: 'POST',
+      method,
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${SIDECAR_TOKEN}` },
-      body: JSON.stringify(body || {}),
+      body: method === 'GET' ? undefined : JSON.stringify(body || {}),
     });
   } catch (e) {
     throw new Error(`LocalBotz sidecar not reachable at ${SIDECAR_URL} (${e.cause ? e.cause.code || e.message : e.message}). Start LocalBotz, or set LOCALBOTZ_SIDECAR_URL / LOCALBOTZ_SIDECAR_TOKEN for this MCP server.`);
@@ -422,6 +462,44 @@ async function callTool(name, args = {}) {
           : 'No feedback sheets yet.')
         : JSON.stringify(data, null, 2);
       return { text, data };
+    }
+    case 'employee_list': {
+      const q = args.department ? `?department=${encodeURIComponent(args.department)}` : '';
+      const data = await sidecarFetch(`/employees/list${q}`, null, 'GET');
+      const text = (data.employees || []).length
+        ? data.employees.map((e) => `- @${e.handle} ${e.name} — ${e.role} (${e.department}, ${e.model}, ${e.tasks_open} open)`).join('\n')
+        : 'No AI Employees yet. Create one in LocalBotz → AI Employees.';
+      return { text, data };
+    }
+    case 'task_create': {
+      if (!args.employee || !args.prompt) throw new Error('employee and prompt are required.');
+      const data = await sidecarFetch('/employees/task/create', {
+        employee: args.employee, prompt: args.prompt,
+        type: args.type || 'general', background: !!args.background });
+      const t = data.task;
+      return { text: `${t.code} @${t.employee} [${t.status}]\n${t.answer || t.error || 'Queued — use task_wait.'}`, data };
+    }
+    case 'task_wait': {
+      if (!args.code) throw new Error('code is required.');
+      const data = await sidecarFetch(
+        `/employees/task?code=${encodeURIComponent(args.code)}&wait=${Number(args.timeout) || 120}`,
+        null, 'GET');
+      const t = data.task;
+      return { text: `${t.code} @${t.employee} [${t.status}]\n${t.answer || t.error || ''}`, data };
+    }
+    case 'task_reply': {
+      if (!args.code || !args.message) throw new Error('code and message are required.');
+      const data = await sidecarFetch('/employees/task/reply',
+        { code: args.code, message: args.message });
+      const t = data.task;
+      return { text: `${t.code} @${t.employee} [${t.status}]\n${t.answer || t.error || ''}`, data };
+    }
+    case 'employee_set_model': {
+      if (!args.employee || !args.model) throw new Error('employee and model are required.');
+      const data = await sidecarFetch('/employees/set-model',
+        { handle: args.employee, model: args.model });
+      const e = data.employee;
+      return { text: `@${e.handle} now runs on ${e.model}. Identity, memory, skills and history kept.`, data };
     }
     default:
       throw new Error(`Unknown tool: ${name}`);

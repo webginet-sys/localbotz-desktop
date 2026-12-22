@@ -6,7 +6,7 @@
 
 export const VERSION = '0.1.0';
 export const DEFAULT_HUB_URL = 'http://127.0.0.1:18722';
-export const COMMANDS = ['chat', 'code', 'models', 'usage'];
+export const COMMANDS = ['chat', 'code', 'models', 'usage', 'assign', 'wait', 'employees'];
 
 export class UsageError extends Error {
   constructor(message) {
@@ -22,6 +22,8 @@ const VALUE_FLAGS = {
   '--url': 'url',
   '--range': 'range',
   '--temperature': 'temperature',
+  '--type': 'type',
+  '--timeout': 'timeout',
 };
 
 const BOOLEAN_FLAGS = {
@@ -44,6 +46,9 @@ Commands:
            writes nothing unless you pass --apply
   models   List the model aliases your hub key can use
   usage    Show your hub-key usage (admin analytics with an admin token)
+  assign   Assign a task to an AI Employee: localbotz assign @maya "..."
+  wait     Wait for an employee task: localbotz wait V-0012
+  employees  List AI Employees
 
 Global options:
   -h, --help       Show this help (or: localbotz <command> --help)
@@ -56,6 +61,10 @@ Environment:
                        hardcode it in scripts you share.
   LOCALBOTZ_HUB_TOKEN  Optional hub admin session token; only needed
                        for full usage analytics in "localbotz usage".
+  LOCALBOTZ_AGENT_KEY  Per-agent key for assign/wait/employees
+                       (create in LocalBotz → AI Employees → Set up;
+                       scopes read/generate/staff).
+  LOCALBOTZ_SIDECAR_URL  Sidecar base URL (default http://127.0.0.1:18721).
 
 Examples:
   localbotz chat "Explain this error in one paragraph"
@@ -63,6 +72,9 @@ Examples:
   localbotz code "Add input validation to the login form" --dir .
   localbotz models
   localbotz usage --range today
+  localbotz assign @maya "Write a launch post" --type marketing
+  localbotz wait V-0012
+  localbotz employees
 `;
 
 export const COMMAND_HELP = {
@@ -143,6 +155,39 @@ Options:
   --url <url>            Hub base URL (default: $LOCALBOTZ_HUB_URL or
                          ${DEFAULT_HUB_URL}).
   -h, --help             Show this help.
+`,
+  assign: `localbotz assign — assign a task to an AI Employee
+
+Usage:
+  localbotz assign @maya "Write a launch post for our new service"
+  localbotz assign maya "Draft the quote email" --type sales
+
+The employee answers with their identity, memory and skills, on the
+hub model you chose for them. Prints the task code (e.g. M-0003)
+and the answer. Requires LOCALBOTZ_AGENT_KEY with the generate
+scope (LocalBotz → AI Employees → Set up).
+
+Options:
+  --type <type>          video|image|writing|code|research|marketing|
+                         sales|design|ops|general (code prefix).
+  --url <url>            Sidecar base URL (default:
+                         $LOCALBOTZ_SIDECAR_URL or http://127.0.0.1:18721).
+  -h, --help             Show this help.
+`,
+  wait: `localbotz wait — wait for an AI Employee task
+
+Usage:
+  localbotz wait V-0012 [--timeout 120]
+
+Prints the task status and answer. Requires LOCALBOTZ_AGENT_KEY
+with the read scope.
+`,
+  employees: `localbotz employees — list AI Employees
+
+Usage:
+  localbotz employees [--json]
+
+Requires LOCALBOTZ_AGENT_KEY with the read scope.
 `,
 };
 
@@ -229,6 +274,22 @@ export function parseArgs(argv) {
   }
   if (command === 'code' && positionals.length === 0) {
     throw new UsageError('localbotz code needs a task, e.g. localbotz code "Fix the failing test".');
+  }
+  if (command === 'assign' && positionals.length < 2) {
+    throw new UsageError('localbotz assign needs an employee and a task, e.g. localbotz assign @maya "Write a launch post".');
+  }
+  if (command === 'wait' && positionals.length !== 1) {
+    throw new UsageError('localbotz wait needs one task code, e.g. localbotz wait V-0012.');
+  }
+  if (command === 'employees' && positionals.length > 0) {
+    throw new UsageError('"localbotz employees" takes no arguments.');
+  }
+  if (options.timeout !== undefined) {
+    const t = Number(options.timeout);
+    if (!Number.isFinite(t) || t < 0 || t > 600) {
+      throw new UsageError('--timeout must be a number of seconds between 0 and 600.');
+    }
+    options.timeout = t;
   }
   if ((command === 'models' || command === 'usage') && positionals.length > 0) {
     throw new UsageError(

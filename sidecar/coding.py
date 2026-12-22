@@ -359,6 +359,17 @@ class CodingStore:
                        encoding="utf-8")
         os.replace(tmp, path)
 
+    # -- coding guidelines (on by default, toggleable) --------------------
+    def guidelines_enabled(self) -> bool:
+        stored = self._read_json("settings.json", {})
+        return stored.get("coding_guidelines", True) is not False
+
+    def set_guidelines(self, enabled=True) -> dict:
+        stored = self._read_json("settings.json", {})
+        stored["coding_guidelines"] = bool(enabled)
+        self._write_json("settings.json", stored)
+        return {"coding_guidelines": bool(enabled)}
+
     # -- chat plumbing ---------------------------------------------------
     def _default_chat(self, model: str, messages: list[dict]) -> dict:
         if model.startswith("engine:"):
@@ -632,7 +643,8 @@ class CodingStore:
 
     # --------------------------------------------------------- pipeline
     def run_task(self, project, task, model: str = "hub-fast",
-                 models: dict | None = None) -> dict:
+                 models: dict | None = None,
+                 guidelines: bool | None = None) -> dict:
         """Run the five-stage pipeline; return a pending TURN.
 
         Nothing is written to the project. The turn's proposed file
@@ -661,6 +673,15 @@ class CodingStore:
         tree_block = "\n".join(sorted(tree_names)) or "(empty project)"
 
         stages: list[dict] = []
+        use_guidelines = self.guidelines_enabled() \
+            if guidelines is None else bool(guidelines)
+        guideline_block = ""
+        if use_guidelines:
+            try:
+                from coding_guidelines import GUIDELINES_TEXT
+            except ImportError:  # pragma: no cover
+                from .coding_guidelines import GUIDELINES_TEXT  # type: ignore
+            guideline_block = "\n\n" + GUIDELINES_TEXT
 
         def stage(name: str, role_prompt: str, user_text: str,
                   required: bool = False) -> str:
@@ -699,7 +720,8 @@ class CodingStore:
             "planner",
             "You are the Planner in a LocalBotz coding team. Write a "
             "short, concrete plan: which files to create or change "
-            "and what each change does. Do not write the code itself.",
+            "and what each change does. Do not write the code itself."
+            + guideline_block,
             f"Task:\n{task}\n\nContext findings:\n"
             f"{context_text or context_block}")
 
@@ -727,7 +749,7 @@ class CodingStore:
             'new file content"}]}. Give the FULL content of every '
             "file you create or change, never a diff or a fragment. "
             "Paths are relative to the project folder. Keep changes "
-            "focused on the task.",
+            "focused on the task." + guideline_block,
             f"Task:\n{task}\n\nPlan:\n{plan_text or '(no plan)'}\n\n"
             f"Project files:\n{tree_block}\n\n"
             "Relevant file contents:\n"
@@ -754,7 +776,7 @@ class CodingStore:
             "You are the Reviewer in a LocalBotz coding team. Review "
             "the proposed diff for bugs, missed requirements and "
             "risky changes. Be specific and brief; say clearly if it "
-            "looks good.",
+            "looks good." + guideline_block,
             f"Task:\n{task}\n\nSummary: {summary}\n\n"
             f"Proposed diff:\n{diff_block}")
         stage(
@@ -776,6 +798,10 @@ class CodingStore:
             "summary": summary,
             "stages": stages,
             "changes": changes,
+            "coding_guidelines": use_guidelines,
+            "diff_warnings": self._diff_warnings(
+                changes, task,
+                [c["path"] for c in context_files]),
             "totals": {
                 "tokens": sum(s["tokens"] for s in stages),
                 "cost_usd": round(sum(costs), 6) if costs else None,
@@ -788,6 +814,15 @@ class CodingStore:
             turns.append(turn)
             self._write_json("turns.json", turns[-MAX_TURNS:])
         return turn
+
+    @staticmethod
+    def _diff_warnings(changes, task, context_paths) -> list:
+        try:
+            from coding_guidelines import check_diff
+        except ImportError:  # pragma: no cover
+            from .coding_guidelines import check_diff  # type: ignore
+        return check_diff(changes, task=task,
+                          context_paths=context_paths)
 
     def _proposed_changes(self, root: Path, files_in: list) -> list[dict]:
         if len(files_in) > MAX_PROPOSED_FILES:

@@ -95,6 +95,43 @@ function formatAnalytics(data, range) {
   return lines.join('\n');
 }
 
+
+async function employeeApi(env, fetchImpl, urlOverride, path, { method = 'GET', body } = {}) {
+  const base = (urlOverride || env.LOCALBOTZ_SIDECAR_URL || 'http://127.0.0.1:18721').replace(/\/$/, '');
+  const key = env.LOCALBOTZ_AGENT_KEY;
+  if (!key) {
+    throw new UsageError(
+      'LOCALBOTZ_AGENT_KEY is not set. Create a per-agent key in ' +
+      'LocalBotz → AI Employees → Set up (read/generate/staff scopes) ' +
+      'and set it in your environment. Never hardcode it in shared scripts.');
+  }
+  let response;
+  try {
+    response = await fetchImpl(base + path, {
+      method,
+      headers: { 'Content-Type': 'application/json', 'X-LocalBotz-Agent-Key': key },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    throw new Error(`LocalBotz sidecar not reachable at ${base} (${err.message}). Start LocalBotz first.`);
+  }
+  const text = await response.text();
+  let data = null;
+  try { data = JSON.parse(text); } catch { /* raw */ }
+  if (!response.ok) {
+    throw new Error((data && data.error) || text.slice(0, 300) || `HTTP ${response.status}`);
+  }
+  return data;
+}
+
+function formatTask(task) {
+  const lines = [`${task.code} @${task.employee} [${task.status}] ${task.title}`];
+  if (task.answer) lines.push('', task.answer);
+  if (task.error) lines.push('', `Error: ${task.error}`);
+  for (const file of task.files || []) lines.push(`File: ${file.path}`);
+  return lines.join('\n');
+}
+
 /**
  * Run the CLI. Returns an exit code (0 success, 1 error, 2 usage).
  */
@@ -224,6 +261,36 @@ export async function run(argv, io = {}) {
       const data = await client.keyUsage();
       stdout(options.json ? JSON.stringify(data, null, 2) : formatKeyUsage(data));
       return 0;
+    }
+
+    if (command === 'employees') {
+      const data = await employeeApi(env, fetchImpl, options.url, '/v1/employees');
+      if (options.json) { stdout(JSON.stringify(data, null, 2)); return 0; }
+      const rows = data.employees || [];
+      stdout(rows.length
+        ? rows.map((e) => `@${e.handle}  ${e.name} — ${e.role} (${e.department}, ${e.model}, ${e.tasks_open} open)`).join('\n')
+        : 'No AI Employees yet. Create one in LocalBotz → AI Employees.');
+      return 0;
+    }
+
+    if (command === 'assign') {
+      const [employee, ...rest] = positionals;
+      const data = await employeeApi(env, fetchImpl, options.url, '/v1/tasks', {
+        method: 'POST',
+        body: { employee: employee.replace(/^@/, ''), prompt: rest.join(' '),
+                type: options.type || 'general' },
+      });
+      stdout(options.json ? JSON.stringify(data, null, 2) : formatTask(data.task));
+      return data.task.status === 'failed' ? 1 : 0;
+    }
+
+    if (command === 'wait') {
+      const code = positionals[0].toUpperCase();
+      const timeout = options.timeout ?? 120;
+      const data = await employeeApi(
+        env, fetchImpl, options.url, `/v1/tasks/${encodeURIComponent(code)}?wait=${timeout}`);
+      stdout(options.json ? JSON.stringify(data, null, 2) : formatTask(data.task));
+      return data.task.status === 'failed' ? 1 : 0;
     }
 
     stderr(`Error: unknown command "${command}". Run "localbotz --help".`);

@@ -418,3 +418,52 @@ test('run: code --apply refuses a non-JSON reply and writes nothing', async () =
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// ---------- AI Employees commands ----------
+
+test('parseArgs: assign @employee with type', () => {
+  const parsed = parseArgs(
+    ['assign', '@maya', 'Write a launch post', '--type', 'marketing']);
+  assert.equal(parsed.command, 'assign');
+  assert.deepEqual(parsed.positionals,
+    ['@maya', 'Write a launch post']);
+  assert.equal(parsed.options.type, 'marketing');
+});
+
+test('parseArgs: assign needs employee and task; wait needs code', () => {
+  assert.throws(() => parseArgs(['assign', '@maya']), UsageError);
+  assert.throws(() => parseArgs(['wait']), UsageError);
+  const parsed = parseArgs(['wait', 'V-0012', '--timeout', '30']);
+  assert.equal(parsed.options.timeout, 30);
+});
+
+test('run: assign posts to /v1/tasks with agent key header', async () => {
+  const { fetchImpl, calls } = mockFetch([
+    ['/v1/tasks', { status: 201, body: { task: {
+      code: 'M-0001', employee: 'maya', status: 'done',
+      title: 'Write a launch post', answer: 'Here it is.',
+      files: [] } } }],
+  ]);
+  const io = capture();
+  const code = await run(
+    ['assign', '@maya', 'Write a launch post', '--type', 'marketing'],
+    { ...io, stdin: noStdin(), fetchImpl,
+      env: { LOCALBOTZ_AGENT_KEY: 'lbz_emp_test' } });
+  assert.equal(code, 0);
+  assert.ok(io.text().includes('M-0001'));
+  assert.ok(io.text().includes('Here it is.'));
+  assert.equal(
+    calls[0].init.headers['X-LocalBotz-Agent-Key'], 'lbz_emp_test');
+  const sent = JSON.parse(calls[0].init.body);
+  assert.equal(sent.employee, 'maya');
+  assert.equal(sent.type, 'marketing');
+});
+
+test('run: employees without agent key explains setup', async () => {
+  const io = capture();
+  const code = await run(['employees'],
+    { ...io, stdin: noStdin(), env: {},
+      fetchImpl: async () => { throw new Error('no network'); } });
+  assert.equal(code, 2);
+  assert.ok(io.errText().includes('LOCALBOTZ_AGENT_KEY'));
+});
