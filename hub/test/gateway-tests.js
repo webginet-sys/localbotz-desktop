@@ -238,6 +238,14 @@ function gatewayUnitTests() {
   check('resolve plain alias', g.resolveRoutes(state, 'hub-cheap').routes[0].providerId === 'p-pricey');
   check('resolve group:<id>', g.resolveRoutes(state, 'group:g1').routes.length === members.length);
   check('resolve unknown group = no routes', g.resolveRoutes(state, 'group:nope').routes.length === 0);
+  // Service model direct route "<providerId>:<model>" (model may
+  // itself contain colons, e.g. Ollama tags)
+  const direct = g.resolveRoutes(state, 'p-cheap:qwen2.5:7b');
+  check('resolve direct provider:model route',
+    direct.via === 'direct' && direct.routes[0].providerId === 'p-cheap'
+    && direct.routes[0].model === 'qwen2.5:7b');
+  check('direct route needs a real provider',
+    g.resolveRoutes(state, 'nope:model').routes.length === 0);
   state.aliasGroups = { 'hub-cheap': 'g1' };
   const viaGroup = g.resolveRoutes(state, 'hub-cheap', { advanceRoundRobin: true });
   check('alias-group takes precedence over alias routes',

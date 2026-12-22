@@ -765,6 +765,88 @@ async function handleChatCompletions(req, res) {
   return res.end(payload);
 }
 
+// ---------- embeddings (Agent Memory semantic search) ----------
+// OpenAI-compatible POST /v1/embeddings. Model may be the
+// hub-embedding alias (Service model > Memory embedding model),
+// any alias with routes, or a direct "<providerId>:<model>".
+// Anthropic-style providers have no embeddings API — honest error,
+// failover continues to the next route.
+async function handleEmbeddings(req, res) {
+  const hubKey = findHubKeyOrLocal(req);
+  const keyErr = hubKeyError(hubKey);
+  if (keyErr) return sendError(res, keyErr.status, keyErr.code, keyErr.message);
+  let body;
+  try { body = await readJsonBody(req); } catch (e) { return sendError(res, 400, 'bad_request', e.message); }
+  const inputs = Array.isArray(body.input) ? body.input
+    : (typeof body.input === 'string' ? [body.input] : []);
+  if (!body.model || !inputs.length || inputs.some((t) => typeof t !== 'string')) {
+    return sendError(res, 400, 'bad_request',
+      'Body must include "model" (hub-embedding, an alias, or "<providerId>:<model>") and "input" (string or string array).');
+  }
+  const accessErr = aliasAccessError(hubKey, body.model);
+  if (accessErr) return sendError(res, accessErr.status, accessErr.code, accessErr.message);
+  const { routes } = resolveRoutes(store.state, body.model, { advanceRoundRobin: true });
+  const started = Date.now();
+  let lastError = 'No embedding route available.';
+  for (const route of routes) {
+    const provider = store.state.providers.find((p) => p.id === route.providerId);
+    if (!provider || !provider.enabled) { lastError = `${route.providerId}: missing/disabled`; continue; }
+    if (isAnthropicStyleType(provider.type)) {
+      lastError = `${provider.name}: Anthropic-style providers have no embeddings API. Pick an OpenAI-compatible or local embedding model in Settings > Service model.`;
+      continue;
+    }
+    if (providerBudget(provider).exceeded) { lastError = `${provider.name}: monthly budget reached`; continue; }
+    try {
+      const upstream = await fetch(`${provider.baseUrl.replace(/\/$/, '')}/embeddings`, {
+        method: 'POST',
+        headers: providerHeaders(provider),
+        body: JSON.stringify({ model: route.model, input: inputs }),
+      });
+      const text = await upstream.text();
+      if (!upstream.ok) {
+        lastError = `${provider.name}: HTTP ${upstream.status} ${text.slice(0, 200)}`;
+        if (upstream.status === 429 || upstream.status >= 500) continue;
+        return sendError(res, upstream.status, 'embedding_failed', lastError);
+      }
+      let json = null;
+      try { json = JSON.parse(text); } catch { /* handled below */ }
+      const data = json && Array.isArray(json.data) ? json.data : null;
+      if (!data || data.length !== inputs.length
+          || data.some((d) => !Array.isArray(d.embedding) || !d.embedding.length)) {
+        lastError = `${provider.name}: embeddings response had no usable vectors.`;
+        continue;
+      }
+      markProviderHealth(provider, true, null);
+      recordUsage({
+        timestamp: new Date().toISOString(), hubKeyId: hubKey.id,
+        hubKeyName: hubKey.name, alias: body.model,
+        provider: provider.name, model: route.model,
+        status: 200, latencyMs: Date.now() - started,
+        failover: false, failedAttempts: 0, streamed: false,
+        usage: json.usage || null,
+      }, provider);
+      store.save();
+      return sendJson(res, 200, {
+        object: 'list',
+        data: data.map((d, i) => ({
+          object: 'embedding',
+          index: Number.isInteger(d.index) ? d.index : i,
+          embedding: d.embedding,
+        })),
+        model: route.model,
+        usage: json.usage || { prompt_tokens: 0, total_tokens: 0 },
+      });
+    } catch (err) {
+      lastError = `${provider.name}: network error (${err.cause ? err.cause.code || err.message : err.message})`;
+      markProviderHealth(provider, false, lastError);
+      store.save();
+      continue;
+    }
+  }
+  return sendError(res, 502, 'embedding_failed',
+    `Embeddings unavailable for "${body.model}": ${lastError}`);
+}
+
 // ---------- persistent job queue (resource queue: one at a time) ----------
 function publicJob(job) {
   const stallMs = Number(store.state.settings.jobStallMinutes || 10) * 60000;
@@ -1818,6 +1900,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (url.pathname === '/v1/chat/completions' && req.method === 'POST') {
       return await handleChatCompletions(req, res);
+    }
+    if (url.pathname === '/v1/embeddings' && req.method === 'POST') {
+      return await handleEmbeddings(req, res);
     }
     if (url.pathname === '/v1/jobs' || url.pathname.startsWith('/v1/jobs/')) {
       return await handleJobs(req, res, url);

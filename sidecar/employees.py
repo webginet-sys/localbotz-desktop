@@ -38,8 +38,10 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import threading
+import urllib.request
 import uuid
 import zipfile
 from datetime import datetime, timezone
@@ -83,6 +85,64 @@ TEAM_TEMPLATES = {
 _HANDLE_RE = re.compile(r"^[a-z][a-z0-9_-]{1,31}$")
 _WS_RE = re.compile(r"\s+")
 
+# Create Agent dialog: where an employee's tasks run.
+DEVICE_KINDS = ("auto", "local", "cloud-sandbox", "cloud-host",
+                "cli")
+# Plans that may keep a persistent cloud host (Pro and up).
+CLOUD_HOST_PLANS = ("pro", "team", "business", "enterprise")
+_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def normalize_avatar(value) -> dict:
+    value = value if isinstance(value, dict) else {}
+    emoji = _clean(value.get("emoji"), 8) or "🧑‍💼"
+    color = _clean(value.get("color"), 9)
+    if not _COLOR_RE.match(color):
+        color = "#0e7490"
+    return {"emoji": emoji, "color": color}
+
+
+def normalize_device(value, plan="") -> dict:
+    """Validate a device selection. Cloud host is plan-gated here
+    too (the dialog gates first; this is the honest backstop)."""
+    value = value if isinstance(value, dict) else {}
+    kind = _clean(value.get("kind") or "auto", 30).lower()
+    if kind not in DEVICE_KINDS:
+        raise EmployeesError(
+            "Device must be auto, cloud-sandbox, cloud-host "
+            "or cli.")
+    device = {
+        "kind": kind,
+        "host_id": _clean(value.get("host_id"), 80),
+        "cli_agent": _clean(value.get("cli_agent"), 80),
+        "workspace": _clean(value.get("workspace"), 300),
+        "status": _clean(value.get("status"), 30) or (
+            "sleeping" if kind == "cloud-host" else "online"),
+        "last_wake_at": _clean(value.get("last_wake_at"), 40),
+    }
+    if kind == "cloud-host":
+        plan_key = _clean(plan, 30).lower()
+        if plan_key and plan_key not in CLOUD_HOST_PLANS:
+            raise EmployeesError(
+                "Cloud host needs the Pro or Team plan — this "
+                "plan can use Auto or the cloud sandbox.")
+        if not device["host_id"]:
+            raise EmployeesError(
+                "Cloud host needs one of your Fleet SSH hosts "
+                "(your VPS). Add it in Fleet → Run anywhere.")
+    if kind == "cli" and not device["cli_agent"]:
+        raise EmployeesError(
+            "Pick an installed CLI agent (Claude Code, Codex, "
+            "OpenCode…) for this device.")
+    return device
+
+
+def device_route(device) -> str:
+    """Effective route for a task: auto/local run here; the rest
+    run on their chosen device."""
+    kind = (device or {}).get("kind") or "auto"
+    return "local" if kind in ("auto", "local") else kind
+
 
 class EmployeesError(ValueError):
     """Bad input / missing record / permission (routes map by
@@ -103,11 +163,12 @@ def _now_iso(now_fn=None) -> str:
 
 class EmployeesStore:
     def __init__(self, data_dir, sidecar=None, chat_fn=None,
-                 now_fn=None):
+                 now_fn=None, device_runner=None):
         self.root = Path(data_dir) / "employees"
         self.root.mkdir(parents=True, exist_ok=True)
         self.sidecar = sidecar
         self._chat_fn = chat_fn
+        self._device_runner = device_runner
         self._now_fn = now_fn
         self._lock = threading.RLock()
         self._threads = {}
@@ -223,9 +284,31 @@ class EmployeesStore:
 
     def create_employee(self, data, actor="user") -> dict:
         data = data or {}
+        name = _clean(data.get("name"), 80)
         handle = _clean(data.get("handle"), 40).lower().lstrip("@")
+        if not handle:
+            base = re.sub(r"[^a-z0-9]+", "-", name.lower())
+            base = base.strip("-")[:32].strip("-")
+            if not base or not base[0].isalpha():
+                base = ("agent-" + base)[:32].strip("-")
+            if len(base) < 2:
+                base += "-1"
+            handle = base
+            existing = {r["handle"] for r in self._registry()}
+            suffix = 2
+            while handle in existing:
+                tail = f"-{suffix}"
+                handle = base[:32 - len(tail)] + tail
+                suffix += 1
         folder = self._dir(handle)
-        name = _clean(data.get("name"), 80) or handle.title()
+        name = name or handle.title()
+        avatar = normalize_avatar(data.get("avatar"))
+        device = normalize_device(data.get("device"),
+                                  plan=data.get("plan"))
+        if device["kind"] == "cloud-host" \
+                and not device["workspace"]:
+            device["workspace"] = (
+                f"~/localbotz-agents/{handle}")
         role = _clean(data.get("role"), 120) or "Assistant"
         department = _clean(data.get("department"), 60) or "Ops"
         model = _clean(data.get("model"), 120) or "hub-fast"
@@ -258,6 +341,7 @@ class EmployeesStore:
             row = {
                 "handle": handle, "name": name, "role": role,
                 "department": department, "model": model,
+                "avatar": avatar, "device": device,
                 "status": "active",
                 "created_at": _now_iso(self._now_fn),
                 "updated_at": _now_iso(self._now_fn),
@@ -289,6 +373,11 @@ class EmployeesStore:
             for key in ("name", "role", "department", "status"):
                 if key in data:
                     row[key] = _clean(data[key], 120)
+            if "avatar" in data:
+                row["avatar"] = normalize_avatar(data["avatar"])
+            if "device" in data:
+                row["device"] = normalize_device(
+                    data["device"], plan=data.get("plan"))
             row["updated_at"] = _now_iso(self._now_fn)
             self._save("registry", rows)
         self.audit(actor, "employee_update", f"@{handle}")
@@ -551,6 +640,10 @@ class EmployeesStore:
             "title": _clean(title, 160) or _clean(prompt, 80),
             "prompt": prompt, "status": "queued",
             "model": employee["model"],
+            "device": copy.deepcopy(
+                employee.get("device") or {"kind": "auto"}),
+            "device_route": device_route(employee.get("device")),
+            "device_note": "",
             "messages": [{"role": "user", "content": prompt,
                           "at": _now_iso(self._now_fn)}],
             "answer": "", "files": [], "error": "",
@@ -599,7 +692,24 @@ class EmployeesStore:
             messages += [{"role": m["role"],
                           "content": m["content"]}
                          for m in task["messages"]]
-            text, meta = self._chat(employee["model"], messages)
+            route = task.get("device_route") or device_route(
+                employee.get("device"))
+            task["device_route"] = route
+            if route == "local":
+                text, meta = self._chat(employee["model"],
+                                        messages)
+            else:
+                text, meta = self._run_on_device(
+                    employee, task, messages)
+                task["device_note"] = _clean(
+                    meta.get("device_note"), 500)
+                if meta.get("waiting"):
+                    task["status"] = "waiting"
+                    task["answer"] = text
+                    task["error"] = ""
+                    task["updated_at"] = _now_iso(self._now_fn)
+                    self._save_task(task)
+                    return task
             if not text:
                 raise EmployeesError(
                     "The model returned an empty answer.")
@@ -621,6 +731,10 @@ class EmployeesStore:
             task["error"] = str(exc)[:500]
         task["updated_at"] = _now_iso(self._now_fn)
         self._save_task(task)
+        if (employee.get("device") or {}).get(
+                "kind") == "cloud-host":
+            self._set_device_status(employee["handle"],
+                                    "sleeping")
         folder = self._dir(task["employee"]) / "tasks"
         folder.mkdir(parents=True, exist_ok=True)
         (folder / f"{code}.md").write_text(
@@ -631,6 +745,131 @@ class EmployeesStore:
             f"## Answer\n\n{task['answer'] or task['error']}\n",
             encoding="utf-8")
         return task
+
+    # -- device routing (Create Agent dialog) -------------------------
+    def _set_device_status(self, handle, status):
+        with self._lock:
+            rows = self._registry()
+            for row in rows:
+                if row["handle"] == handle:
+                    device = row.get("device") or {"kind": "auto"}
+                    device["status"] = status
+                    if status in ("waking", "running"):
+                        device["last_wake_at"] = _now_iso(
+                            self._now_fn)
+                    row["device"] = device
+            self._save("registry", rows)
+
+    def device_status(self, handle) -> dict:
+        employee = self._find(handle)
+        device = employee.get("device") or {"kind": "auto"}
+        return {"handle": handle, "device": device,
+                "route": device_route(device)}
+
+    def _run_on_device(self, employee, task, messages):
+        """Run a task on the employee's chosen device. Returns
+        (text, meta); meta["waiting"] means it started elsewhere
+        (approval / terminal) and no answer is faked here."""
+        if self._device_runner is not None:
+            result = self._device_runner(employee, task, messages)
+            if isinstance(result, dict):
+                return str(result.get("text") or ""), result
+            return str(result or ""), {}
+        device = employee.get("device") or {}
+        kind = device.get("kind")
+        prompt = task["prompt"]
+        if kind == "cloud-sandbox":
+            url = ""
+            if self.sidecar is not None:
+                url = str(self.sidecar.get_settings().get(
+                    "cloudSandboxUrl") or "").strip().rstrip("/")
+            if not url:
+                raise EmployeesError(
+                    "Cloud sandbox is not set up yet — add your "
+                    "sandbox (VPS) URL in Settings → Environment. "
+                    "Nothing ran in the cloud.")
+            body = json.dumps({
+                "prompt": prompt,
+                "agent": employee["handle"],
+                "model": employee["model"],
+                "system": messages[0]["content"][:8000],
+            }).encode()
+            request = urllib.request.Request(
+                url + "/v1/tasks", data=body,
+                headers={"Content-Type": "application/json"})
+            with urllib.request.urlopen(
+                    request, timeout=120) as response:
+                raw = response.read().decode(
+                    "utf-8", "replace")[:20000]
+            text = raw
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    text = str(parsed.get("answer")
+                               or parsed.get("text")
+                               or parsed.get("result") or raw)
+            except ValueError:
+                pass
+            return text, {
+                "provider": "cloud-sandbox",
+                "device_note": "Ran in the cloud sandbox — its "
+                               "files are discarded when the "
+                               "session ends."}
+        if kind == "cloud-host":
+            if self.sidecar is None:
+                raise EmployeesError(
+                    "Cloud host needs the LocalBotz sidecar "
+                    "Fleet connection.")
+            self._set_device_status(employee["handle"], "waking")
+            workspace = device.get("workspace") or (
+                f"~/localbotz-agents/{employee['handle']}")
+            command = (
+                f"mkdir -p {workspace} && cd {workspace} && "
+                f"localbotz assign @{employee['handle']} "
+                + shlex.quote(prompt))
+            fleet = self.sidecar.fleet_store()
+            out = fleet.run_remote(device["host_id"], command,
+                                   approved=False)
+            if out.get("approval"):
+                return ("Sent to your cloud host — approve the "
+                        "remote run in Fleet to start it. Its "
+                        f"workspace {workspace} keeps its files.",
+                        {"waiting": True,
+                         "provider": "cloud-host",
+                         "device_note": "Waiting for approval "
+                                        "in Fleet; host wakes "
+                                        "on approval, sleeps "
+                                        "when idle."})
+            output = str(out.get("output") or "")
+            if not out.get("ok"):
+                raise EmployeesError(
+                    "Cloud host run failed: "
+                    + (out.get("error") or output or
+                       "unknown error")[:300])
+            return output, {
+                "provider": "cloud-host",
+                "device_note": f"Ran on the cloud host in "
+                               f"{workspace} (files kept)."}
+        if kind == "cli":
+            if self.sidecar is None:
+                raise EmployeesError(
+                    "CLI agents run through the LocalBotz "
+                    "sidecar Fleet terminal.")
+            fleet = self.sidecar.fleet_store()
+            terminal = fleet.start_terminal(
+                "", label=employee["name"],
+                agent_id=device["cli_agent"])
+            session = fleet.terminal(terminal["id"])
+            session.send(prompt + "\n")
+            return (f"Started {device['cli_agent']} in a Fleet "
+                    "terminal pane with your task — open Fleet "
+                    "→ Agent IDE to watch and reply.",
+                    {"waiting": True, "provider": "cli",
+                     "terminal_id": terminal["id"],
+                     "device_note": "Running in the installed "
+                                    "CLI agent on this "
+                                    "computer."})
+        raise EmployeesError(f"Unknown device kind: {kind}")
 
     def _extract_files(self, task, text) -> list:
         files = []

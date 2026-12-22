@@ -490,9 +490,14 @@ class LifeTrackingStore:
             return self.chat_fn(messages)
         if self.sidecar is None:
             raise TrackError("No model configured.")
-        import hub_client
-        return hub_client.chat_once(
-            self.sidecar, "hub-cheap", messages)["text"]
+        # Service model > Flash (classification task override);
+        # off -> raise so the offline rule parser fallback runs.
+        import service_models
+        result = service_models.chat_for_task(
+            self.sidecar, "classification", messages)
+        if result is None:
+            raise TrackError("Classification model is off.")
+        return result["text"]
 
     def quick_parse(self, text):
         text = str(text or "").strip()

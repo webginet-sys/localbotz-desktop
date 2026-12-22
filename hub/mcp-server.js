@@ -330,6 +330,22 @@ const TOOLS = [
       question: { type: 'string', description: 'Natural-language question' } },
       required: ['question'] },
   },
+  {
+    name: 'builtin_tools_list',
+    description: 'List the 16 LocalBotz built-in tools (Memory, Web browsing, Skill store, Documents, Credentials, Works, Image/Video generation, Agent management, Cards, Calculator, Message, Goal, Task tools, Canvas, LocalBotz Agent) with actions, per-agent enabled/permission state and usage counts.',
+    inputSchema: { type: 'object', properties: {
+      agent: { type: 'string', description: 'Agent id/handle (default localbotz)' } } },
+  },
+  {
+    name: 'builtin_tool_call',
+    description: 'Call a LocalBotz built-in tool action, e.g. tool=calculator action=calculate args={expression:"2+3*4"}, tool=memory action=search, tool=cards action=render, tool=goal action=list. Per-agent permission applies: deny/disabled refuses, ask creates an approval for mutating actions, message.send and credentials.request_fill always need user approval in LocalBotz.',
+    inputSchema: { type: 'object', properties: {
+      agent: { type: 'string', description: 'Agent id/handle (default localbotz)' },
+      tool: { type: 'string', description: 'Tool id from builtin_tools_list' },
+      action: { type: 'string', description: 'Action name for that tool' },
+      args: { type: 'object', description: 'Action arguments' } },
+      required: ['tool', 'action'] },
+  },
 ];
 
 async function hubFetch(path, { method = 'GET', body, auth = true } = {}) {
@@ -578,6 +594,23 @@ async function callTool(name, args = {}) {
         { handle: args.employee, model: args.model });
       const e = data.employee;
       return { text: `@${e.handle} now runs on ${e.model}. Identity, memory, skills and history kept.`, data };
+    }
+    case 'builtin_tools_list': {
+      const q = args.agent ? `?agent=${encodeURIComponent(args.agent)}` : '';
+      const data = await sidecarFetch(`/builtin-tools/list${q}`, null, 'GET');
+      const text = (data.tools || []).map((t) =>
+        `${t.icon} ${t.name} (${t.id}) [${t.enabled ? t.permission : 'off'}] used ${t.usage_count}x — actions: ${t.actions.map((a) => a.name).join(', ')}`).join('\n');
+      return { text, data };
+    }
+    case 'builtin_tool_call': {
+      if (!args.tool || !args.action) throw new Error('tool and action are required.');
+      const data = await sidecarFetch('/builtin-tools/call', {
+        agent: args.agent || 'localbotz', tool: args.tool,
+        action: args.action, args: args.args || {} });
+      const text = data.status === 'needs_approval'
+        ? `${data.message} Approval ${data.approval_id} is waiting in LocalBotz → Built-in Tools.`
+        : JSON.stringify(data.result, null, 2);
+      return { text, data };
     }
     default:
       throw new Error(`Unknown tool: ${name}`);

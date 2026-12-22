@@ -867,6 +867,14 @@ class MemoryStore:
     def _embed(self, texts: list[str]) -> list[list[float]] | None:
         """Vectors for texts, or None when unavailable (never raises)."""
         model = self.get_settings()["embedding_model"]
+        if not model and self.sidecar is not None:
+            # Fall back to Settings > Service model embedding pick.
+            try:
+                import service_models
+                model = service_models.get_config(
+                    self.sidecar).get("embedding") or ""
+            except Exception:
+                model = ""
         if not model or not texts:
             return None
         try:
@@ -1598,11 +1606,18 @@ class MemoryStore:
                 "Auto-capture needs a model connection. Open LocalBotz "
                 "so Creator Hub can run hub-cheap, or add memories "
                 "manually.")
+        # Service model > Flash (memory_extraction task override).
         try:
-            import hub_client
+            import service_models
         except ImportError:
-            from . import hub_client  # type: ignore
-        result = hub_client.chat_once(self.sidecar, "hub-cheap", messages)
+            from . import service_models  # type: ignore
+        result = service_models.chat_for_task(
+            self.sidecar, "memory_extraction", messages)
+        if result is None:
+            raise MemoryError(
+                "Memory extraction is switched off in Settings > "
+                "Service model > Advanced. Turn it on or add "
+                "memories manually.")
         return str(result.get("text") or "")
 
     def extract_candidates(self, transcript: str, source: str = "chat",

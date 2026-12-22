@@ -350,7 +350,25 @@ function resolveRoutes(state, model, { advanceRoundRobin = false, now = Date.now
     };
   }
   const routes = (state.aliases && state.aliases[requested]) || [];
-  return { requested, via: 'alias', group: null, routes: cleanMembers(routes), nextCursor: null };
+  if (routes.length) {
+    return { requested, via: 'alias', group: null, routes: cleanMembers(routes), nextCursor: null };
+  }
+  // Direct route "<providerId>:<model>" — used by Service model
+  // per-task overrides to pin one configured provider/model. The
+  // provider id must exist; the model part may itself contain
+  // colons (e.g. Ollama "qwen2.5:7b").
+  const sep = requested.indexOf(':');
+  if (sep > 0) {
+    const providerId = requested.slice(0, sep);
+    const model = requested.slice(sep + 1);
+    if (model && (state.providers || []).some((p) => p.id === providerId)) {
+      return {
+        requested, via: 'direct', group: null,
+        routes: [{ providerId, model }], nextCursor: null,
+      };
+    }
+  }
+  return { requested, via: 'alias', group: null, routes: [], nextCursor: null };
 }
 
 /**

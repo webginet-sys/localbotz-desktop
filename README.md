@@ -56,6 +56,12 @@ Your prompts, files and outputs stay on your computer.
 - 🔀 **Hub routing with failover** — `hub-cheap` / `hub-fast` / `hub-quality`
   aliases load-balance across local and cloud providers and switch
   automatically when a provider is busy or down.
+- 🎛️ **Service model settings** — pick a Main model for quality work, a
+  Flash model for frequent small tasks (naming, translation, compression,
+  memory), a vision-only Acceptance model that checks task/goal completion
+  from screenshot evidence, and a Memory embedding model for semantic
+  search. Advanced per-task overrides can follow Main/Flash, switch a task
+  off, or pin a specific provider model.
 - 👥 **Employee & agent keys** — every teammate or coding agent gets its own
   key with role, monthly budget, allowed models and expiry. Revoke anytime.
 - 🔌 **One-click Connections** — Pi, OpenCode, Hermes, OpenClaw, Codex,
@@ -279,7 +285,14 @@ Your prompts, files and outputs stay on your computer.
   video, highlight reels and looping animations; website and
   brand-book generators from the DNA.
 - 👥 **AI Employees** — a team that runs on your hub provider
-  APIs / local models (never consumer chat accounts). Each
+  APIs / local models (never consumer chat accounts). The
+  **Create agent** dialog (Home, rail, Employees, Fleet) picks an
+  avatar and name (random-name button) and where the agent runs:
+  Auto (your online device, or the cloud sandbox), Cloud sandbox
+  (temporary — files discarded), Cloud host (your VPS over SSH,
+  persistent workspace, sleeps when idle, Pro and up), or an
+  installed CLI agent such as Claude Code or Codex. Task routing
+  honors the chosen device. Each
   employee (@handle, role, department) owns editable
   IDENTITY.md / SOUL.md / MEMORY.md + memory/ + skills/ files,
   30-snapshot backups and zip export. Assign tasks by name in
@@ -329,6 +342,49 @@ Your prompts, files and outputs stay on your computer.
   Pages co-written with agents (version history) and a Resource
   Library RAG with citations; team modes sequential/parallel/
   iterative/debate.
+- 🏠 **Home** — simple rail (Home, Tasks and goals, Library,
+  Marketplace, More for every page), your Agents list with
+  suggested teammates to add in one click, and a plan-aware
+  upgrade card. The center greets you by name and time of day,
+  with Botz the mascot, a dismissible new-models bar (from your
+  real provider lists; Try now switches the model), and one ask
+  box: attach files, pick the execution environment
+  (Auto-select device, this computer, your cloud sandbox VPS, or
+  an SSH cloud machine from Fleet — unconfigured environments say
+  so plainly instead of pretending), pick Auto or a model, send.
+  Recent tasks and suggested prompts sit under the box; the
+  office/activity dashboard follows below.
+- 🪪 **Profile** — Settings > Profile: avatar photo or initial tile
+  in your colour, fullname, username, interest chips that shape Home
+  suggestions, Ideas, Feed topics and suggested agents, a local
+  app-lock password (scrypt hash only), email, and connected
+  Google/GitHub/Microsoft accounts via official OAuth with PKCE
+  (identity only, tokens discarded; at least one sign-in method is
+  always retained). Feeds the Home greeting, quotation contact
+  email and Marketplace creator profile.
+- 🏷️ **Labels** — Settings > Labels: Agent labels and Task labels
+  tabs, filter by name, Personal/Team scope, name/colour/icon/
+  description, usage counts, rename/delete. Assign labels to
+  agents/employees/bots and to tasks/goals; filter and bulk-label
+  from Fleet, AI Employees, Tasks and Goals.
+- 🗂️ **Account menu & Workspaces** — account popover at the foot of
+  the rail: profile tile, name and plan badge, real Agents / Topics /
+  Messages counts and a trial-credits bar for the active workspace,
+  workspace switcher, Settings, Upgrade plan, Get app and Sign out
+  (app lock with your profile password). Personal plus team
+  workspaces, each isolating its agents, tasks, library, memories
+  and topics; create/rename/delete, switch instantly, invite members
+  with owner/admin/member/viewer roles (shareable invite code), move
+  content between workspaces, usage tracked per workspace.
+- 🧰 **Built-in Tools** — 16 tools every agent can use: Memory,
+  Web browsing, Skill store, Documents, Credentials, Works, Image
+  generation, Video generation, Agent management, Cards,
+  Calculator, Message, Goal, Task tools, Canvas and the LocalBotz
+  Agent. Per agent: enable/disable, ask/allow/deny permission,
+  test button and usage counts, with an approval queue for
+  mutating actions. Sending messages and credential fills always
+  ask; secret values are never shown to agents. Callable over MCP
+  (`builtin_tools_list` / `builtin_tool_call`).
 - 🛍️ **Marketplace** — Agents / MCP Servers / Skills tabs with
   ratings, activity and stability; install to workspace with
   manifest/checksum/safety validation (scripts never auto-run),

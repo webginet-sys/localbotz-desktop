@@ -110,6 +110,7 @@ class Sidecar:
         self._agent_memory = None  # agent_memory.MemoryStore (lazy)
         self._skills_manager = None  # skills_manager.SkillsManager (lazy)
         self._add_from_link = None  # add_from_link.AddFromLink (lazy)
+        self._skill_import = None  # skill_import.SkillImport (lazy)
         self._file_library = None  # file_library.FileLibrary (lazy)
         # Wired feature stores (lazy; see accessors below).
         self._office_store = None
@@ -134,6 +135,10 @@ class Sidecar:
         self._super_agents_store = None
         self._marketplace_store = None
         self._fleet_store = None
+        self._profile_store = None
+        self._labels_store = None
+        self._workspaces_store = None
+        self._builtin_tools_store = None
         # Vault passphrase from a successful unlock, kept in memory
         # only so an encrypted backup can be made with the same
         # passphrase the UI promises ("you need your passphrase to
@@ -267,6 +272,16 @@ class Sidecar:
             self._add_from_link = AddFromLink(sidecar=self)
         return self._add_from_link
 
+    def skill_import_store(self):
+        """Import Skill dialog backend (lazy): GitHub/link/file ->
+        parsed SKILL.md candidates -> selected install."""
+        if self._skill_import is None:
+            from skill_import import SkillImport
+
+            self._skill_import = SkillImport(self.data_dir,
+                                             sidecar=self)
+        return self._skill_import
+
     def file_library(self):
         """Files & Media Library (lazy): Spaces, documents, images,
         videos and podcasts under <data_dir>/library/, plus Video
@@ -287,23 +302,33 @@ class Sidecar:
     # (integrations(), permissions(), permissions_store(),
     # vault_store(), ...), so those exact names are provided and the
     # same lazy instance is shared everywhere.
-    def _hub_chat_messages(self, messages):
+    def _hub_chat_messages(self, messages, task="summarization"):
         """chat_fn(messages) -> hub reply dict, for modules that take
-        an injected chat function (browser_agent planning/summary)."""
+        an injected chat function (browser_agent planning/summary).
+        Routes through Settings > Service model for ``task`` (Flash
+        by default); falls back to hub-cheap when that task is off
+        so injected-chat modules keep working."""
         import hub_client
+        from service_models import chat_for_task
 
-        return hub_client.chat_once(self, "hub-cheap", messages)
+        result = chat_for_task(self, task, messages)
+        if result is None:
+            result = hub_client.chat_once(self, "hub-cheap", messages)
+        return result
 
-    def _hub_chat_prompt(self, prompt):
+    def _hub_chat_prompt(self, prompt, task="summarization"):
         """chat_fn(prompt) -> text or None, for office_docs agent
-        helpers. None (hub unreachable) lets the module's honest
-        offline fallback run instead of failing the request."""
+        helpers. None (hub unreachable, or the service-model task
+        switched off) lets the module's honest offline fallback
+        run instead of failing the request."""
         try:
-            import hub_client
+            from service_models import chat_for_task
 
-            result = hub_client.chat_once(
-                self, "hub-cheap",
+            result = chat_for_task(
+                self, task,
                 [{"role": "user", "content": str(prompt)}])
+            if result is None:
+                return None
             return str(result.get("text") or "").strip() or None
         except Exception:
             return None
@@ -522,6 +547,36 @@ class Sidecar:
             self._marketplace_store = make_marketplace(self)
         return self._marketplace_store
 
+    def labels_store(self):
+        if self._labels_store is None:
+            from labels import LabelsStore
+
+            self._labels_store = LabelsStore(self.data_dir)
+        return self._labels_store
+
+    def builtin_tools_store(self):
+        if self._builtin_tools_store is None:
+            from builtin_tools import BuiltinToolsStore
+
+            self._builtin_tools_store = BuiltinToolsStore(
+                self.data_dir, sidecar=self)
+        return self._builtin_tools_store
+
+    def workspaces_store(self):
+        if self._workspaces_store is None:
+            from workspaces import WorkspacesStore
+
+            self._workspaces_store = WorkspacesStore(
+                self.data_dir, sidecar=self)
+        return self._workspaces_store
+
+    def profile_store(self):
+        if self._profile_store is None:
+            from user_profile import ProfileStore
+
+            self._profile_store = ProfileStore(self.data_dir)
+        return self._profile_store
+
     def browser_engines(self):
         if self._browser_engines is None:
             from lightpanda import BrowserEngines
@@ -552,6 +607,10 @@ class Sidecar:
         self._browser_engines = None
         self._life_tracking_store = None
         self._fleet_store = None
+        self._profile_store = None
+        self._labels_store = None
+        self._workspaces_store = None
+        self._builtin_tools_store = None
         self._file_library = None
         self._vault_passphrase = None
 
@@ -5000,6 +5059,9 @@ def _employees_routes(sidecar, method, path, query, body):
     if path == "/employees/set-model" and method == "POST":
         return 200, {"employee": store.set_model(
             _s(body.get("handle")), _s(body.get("model")))}
+    if path == "/employees/device-status" and method == "GET":
+        return 200, store.device_status(
+            _s(query.get("handle")))
     if path == "/employees/team" and method == "POST":
         return 200, store.create_team(_s(body.get("department")))
     if path == "/employees/files" and method == "GET":
@@ -5082,7 +5144,7 @@ def _employees_routes(sidecar, method, path, query, body):
 _WIRED_PREFIXES = (
     "/office/", "/library/drawings", "/library/docs/",
     "/integrations/", "/feed", "/ideas", "/vault/", "/permissions",
-    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/", "/track/", "/fleet/", "/superagents/", "/marketplace/",
+    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/", "/track/", "/fleet/", "/superagents/", "/marketplace/", "/profile", "/service-models", "/labels/", "/workspaces/", "/builtin-tools/", "/skill-import/",
 )
 
 
@@ -5149,6 +5211,40 @@ def _wired_dispatch(sidecar, method, path, query, body):
             result = marketplace_routes(
                 sidecar.marketplace_store(), method, path, query,
                 body)
+        elif path == "/profile" or path.startswith("/profile/"):
+            from user_profile import profile_routes
+
+            result = profile_routes(
+                sidecar.profile_store(), method, path, query, body,
+                sidecar=sidecar)
+        elif path == "/service-models" \
+                or path.startswith("/service-models/"):
+            from service_models import service_models_routes
+
+            result = service_models_routes(
+                sidecar, method, path, query, body)
+        elif path.startswith("/labels/"):
+            from labels import labels_routes
+
+            result = labels_routes(
+                sidecar.labels_store(), method, path, query, body)
+        elif path.startswith("/builtin-tools/"):
+            from builtin_tools import builtin_tools_routes
+
+            result = builtin_tools_routes(
+                sidecar.builtin_tools_store(), method, path, query,
+                body)
+        elif path.startswith("/skill-import/"):
+            from skill_import import skill_import_routes
+
+            result = skill_import_routes(
+                sidecar.skill_import_store(), method, path, query,
+                body)
+        elif path.startswith("/workspaces/"):
+            from workspaces import workspaces_routes
+
+            result = workspaces_routes(
+                sidecar.workspaces_store(), method, path, query, body)
         elif path.startswith("/fleet/"):
             from fleet import _fleet_routes
 
@@ -5183,7 +5279,7 @@ def _wired_dispatch(sidecar, method, path, query, body):
             return 403, {"error": str(exc)}
         if name in ("OfficeError", "IntegrationError", "PluginsError",
                     "FeedIdeasError", "OutreachError", "MarketingError",
-                    "EmployeesError", "LightpandaError", "TrackError", "MarketplaceError", "SuperAgentsError",
+                    "EmployeesError", "LightpandaError", "TrackError", "MarketplaceError", "SuperAgentsError", "ProfileError", "LabelsError", "WorkspacesError", "BuiltinToolsError", "SkillImportError",
                     "GuidelinesError"):
             return _not_found_status(str(exc)), {"error": str(exc)}
         if isinstance(exc, (ValueError, TypeError)):
