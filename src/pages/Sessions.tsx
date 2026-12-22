@@ -354,12 +354,6 @@ export default function Sessions({
   const send = async () => {
     const text = prompt.trim();
     if (!text || streaming || readOnly) return;
-    if (model.startsWith("cloud:")) {
-      setStreamError(
-        "Cloud chat is not part of this milestone yet — pick a local Ollama or AirLLM model to run the agent.",
-      );
-      return;
-    }
     setPrompt("");
     setStreamError("");
     setNotice("");
@@ -600,16 +594,16 @@ export default function Sessions({
           <button
             className="btn-primary"
             onClick={() => void send()}
-            disabled={readOnly || !prompt.trim() || model.startsWith("cloud:")}
+            disabled={readOnly || !prompt.trim()}
           >
             Send
           </button>
         )}
       </div>
-      {model.startsWith("cloud:") && (
-        <p className="mt-2 text-sm text-amber-700">
-          Cloud chat is not part of this milestone yet — pick a local Ollama
-          or AirLLM model to run the agent.
+      {(model.startsWith("hub:") || model.startsWith("cloud:")) && (
+        <p className="mt-2 text-xs text-gray-500">
+          Routed through Creator Hub — load balancing and failover apply.
+          Manage providers and routes on the Hub page.
         </p>
       )}
       {streamError && (

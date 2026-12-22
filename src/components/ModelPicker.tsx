@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { sidecar } from "../lib/sidecar";
+import { HUB_ALIASES } from "../lib/hub";
 
 export interface ModelOption {
   id: string;
@@ -9,20 +10,11 @@ export interface ModelOption {
   disabled?: boolean;
 }
 
-const CLOUD_PROVIDERS = [
-  { id: "deepseek", label: "DeepSeek" },
-  { id: "claude", label: "Claude" },
-  { id: "openai", label: "OpenAI" },
-  { id: "gemini", label: "Google Gemini" },
-  { id: "openrouter", label: "OpenRouter" },
-  { id: "other", label: "Other (OpenAI-compatible)" },
-];
-
 /** Model picker: App default on top, then local Ollama models, then
  * AirLLM models (only ones actually on disk, each with its size),
- * then cloud models. A cloud model only appears as selectable when
- * its key is saved; without a key it shows "key not saved" and opens
- * Settings → Models. Never invents a model — when Ollama is not
+ * then Creator Hub aliases (hub-cheap/fast/quality — cloud and local
+ * providers behind load balancing + failover, configured on the Hub
+ * page). Never invents a model — when Ollama is not
  * running it says so plainly, and when AirLLM is not installed it
  * says that too. */
 export default function ModelPicker({
@@ -40,7 +32,6 @@ export default function ModelPicker({
   const [resolvedDefault, setResolvedDefault] = useState<string | null>(null);
   const [airllmInstalled, setAirllmInstalled] = useState<boolean | null>(null);
   const [airllmModels, setAirllmModels] = useState<{ repo_id: string; size: number }[]>([]);
-  const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     let cancelled = false;
@@ -64,16 +55,6 @@ export default function ModelPicker({
       .catch(() => {
         if (!cancelled) setAirllmInstalled(false);
       });
-    Promise.all(
-      CLOUD_PROVIDERS.map((p) =>
-        sidecar
-          .secretPresent(p.id)
-          .then((r) => [p.id, r.present] as const)
-          .catch(() => [p.id, false] as const),
-      ),
-    ).then((pairs) => {
-      if (!cancelled) setSavedKeys(Object.fromEntries(pairs));
-    });
     return () => {
       cancelled = true;
     };
@@ -114,24 +95,14 @@ export default function ModelPicker({
             source: "local" as const,
             note: `AirLLM · local · ${formatSize(m.size)}`,
           }))),
-      ...CLOUD_PROVIDERS.map((p) =>
-        savedKeys[p.id]
-          ? {
-              id: `cloud:${p.id}`,
-              label: `${p.label} (saved key)`,
-              source: "cloud" as const,
-              note: "Your own key — cloud chat arrives in a later milestone",
-            }
-          : {
-              id: `cloud:${p.id}`,
-              label: p.label,
-              source: "cloud" as const,
-              note: "key not saved",
-              disabled: true,
-            },
-      ),
+      ...HUB_ALIASES.map((a) => ({
+        id: `hub:${a.id}`,
+        label: a.label,
+        source: "cloud" as const,
+        note: `Creator Hub · ${a.hint}`,
+      })),
     ],
-    [ollamaModels, resolvedDefault, airllmInstalled, airllmModels, savedKeys],
+    [ollamaModels, resolvedDefault, airllmInstalled, airllmModels],
   );
 
   const filtered = options.filter((o) =>

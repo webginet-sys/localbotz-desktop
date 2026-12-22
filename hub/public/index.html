@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Creator Hub — Control Room</title>
+<style>
+  :root{
+    --bg:#0a0f1a; --bg2:#0d1424; --card:#121b2e; --card2:#16223a; --line:#223254;
+    --text:#e9eef9; --muted:#8fa1c0; --accent:#4f8cff; --accent2:#7c5cff;
+    --ok:#3ecf8e; --warn:#ffb454; --bad:#ff6b6b; --chip:#1a2745;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:radial-gradient(1100px 500px at 75% -10%,#16264d 0,var(--bg) 55%);color:var(--text);min-height:100vh}
+  a{color:var(--accent)}
+  .layout{display:flex;min-height:100vh}
+  /* ---------- sidebar ---------- */
+  aside{width:228px;flex:0 0 228px;background:rgba(10,16,30,.85);border-right:1px solid var(--line);padding:20px 14px;display:flex;flex-direction:column;gap:4px;position:sticky;top:0;height:100vh}
+  .brand{display:flex;align-items:center;gap:10px;padding:2px 8px 16px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .logo{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,var(--accent),var(--accent2));display:grid;place-items:center;font-weight:800;font-size:17px;color:#fff;flex:0 0 36px}
+  .brand b{font-size:16px;display:block;line-height:1.15}
+  .brand span{font-size:11px;color:var(--muted)}
+  nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:0;color:var(--muted);padding:10px 12px;border-radius:9px;cursor:pointer;font-size:14px;font-weight:550}
+  nav button:hover{background:var(--chip);color:var(--text)}
+  nav button.active{background:linear-gradient(90deg,rgba(79,140,255,.22),rgba(124,92,255,.14));color:#fff;box-shadow:inset 2px 0 0 var(--accent)}
+  nav .ico{width:18px;text-align:center;font-size:15px}
+  .sidefoot{margin-top:auto;font-size:11.5px;color:var(--muted);line-height:1.55;padding:10px 8px 0;border-top:1px solid var(--line)}
+  .livedot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:6px;box-shadow:0 0 8px var(--ok)}
+  /* ---------- main ---------- */
+  main{flex:1;min-width:0;padding:22px 26px 40px;max-width:1240px;margin:0 auto;width:100%}
+  header.top{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:18px;flex-wrap:wrap}
+  h1{font-size:22px;margin:0}
+  h2{font-size:16px;margin:0 0 6px}
+  h3{font-size:13.5px;margin:0 0 8px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+  .sub{color:var(--muted);font-size:13px;line-height:1.55}
+  .card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:16px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(158px,1fr));gap:12px;margin-bottom:16px}
+  .stat{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:14px;padding:15px 16px}
+  .stat b{font-size:27px;display:block;line-height:1.1;font-variant-numeric:tabular-nums}
+  .stat span{color:var(--muted);font-size:12px}
+  .stat .delta{font-size:11.5px;color:var(--muted);margin-top:4px}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media(max-width:900px){.grid2{grid-template-columns:1fr}aside{width:64px;flex-basis:64px}aside .brand div,nav button .lbl,.sidefoot{display:none}main{padding:16px}}
+  label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+  input,select{width:100%;padding:9px 10px;border-radius:8px;border:1px solid var(--line);background:#0a1120;color:var(--text);font-size:14px}
+  .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+  button.btn{background:linear-gradient(90deg,var(--accent),var(--accent2));color:#fff;border:0;border-radius:9px;padding:10px 18px;cursor:pointer;font-weight:650;margin-top:14px;font-size:14px}
+  button.ghost{background:transparent;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:6px 11px;cursor:pointer;font-size:12.5px}
+  button.ghost:hover{border-color:var(--accent)}
+  button.danger{background:transparent;border:1px solid var(--bad);color:var(--bad);border-radius:8px;padding:6px 11px;cursor:pointer;font-size:12.5px}
+  table{width:100%;border-collapse:collapse;font-size:13px;margin-top:8px}
+  th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.05em}
+  code{background:#0a1120;border:1px solid var(--line);padding:2px 7px;border-radius:6px;word-break:break-all;font-size:12.5px}
+  .pill{padding:2px 9px;border-radius:99px;font-size:11px;border:1px solid var(--line);background:var(--chip);white-space:nowrap}
+  .ok{color:var(--ok)} .bad{color:var(--bad)} .warn{color:var(--warn)}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;vertical-align:1px}
+  .dot.ok{background:var(--ok);box-shadow:0 0 8px rgba(62,207,142,.8)}
+  .dot.error{background:var(--bad);box-shadow:0 0 8px rgba(255,107,107,.8)}
+  .dot.unknown{background:var(--warn)}
+  .dot.off{background:#55637e}
+  .notice{border:1px solid var(--accent);background:rgba(79,140,255,.08);border-radius:10px;padding:12px;margin-top:12px;display:none;line-height:1.6}
+  .hidden{display:none!important}
+  .msg{font-size:13px;margin-top:10px;min-height:18px}
+  .empty{color:var(--muted);font-size:13px;padding:14px 4px;line-height:1.6}
+  /* provider cards */
+  .provgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px;margin-top:10px}
+  .prov{background:#0d1628;border:1px solid var(--line);border-radius:12px;padding:14px}
+  .prov .head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .prov b{font-size:15px}
+  .prov .meta{font-size:12px;color:var(--muted);margin-top:6px;line-height:1.7;word-break:break-all}
+  .prov .nums{display:flex;gap:16px;margin-top:10px;font-size:12px;color:var(--muted)}
+  .prov .nums b{font-size:16px;color:var(--text);display:block}
+  .prov .actions{margin-top:12px;display:flex;gap:7px;flex-wrap:wrap}
+  /* load balancer diagram */
+  .aliasblock{border:1px solid var(--line);border-radius:12px;padding:14px;margin-top:12px;background:#0d1628}
+  .aliasblock .ahead{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+  .flow{display:flex;align-items:stretch;gap:0;margin-top:12px;flex-wrap:wrap}
+  .node{background:var(--chip);border:1px solid var(--line);border-radius:10px;padding:10px 13px;min-width:150px}
+  .node.primary{border-color:var(--accent);box-shadow:0 0 0 1px rgba(79,140,255,.35)}
+  .node .role{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+  .node b{display:block;font-size:14px;margin-top:2px}
+  .node .model{font-size:12px;color:var(--muted)}
+  .arrow{display:grid;place-items:center;padding:0 9px;color:var(--accent);font-size:17px}
+  .arrow small{display:block;font-size:9.5px;color:var(--muted);text-align:center}
+  .clientnode{background:linear-gradient(135deg,rgba(79,140,255,.25),rgba(124,92,255,.2));border:1px solid var(--accent)}
+  /* budget bars */
+  .bar{height:8px;border-radius:99px;background:#0a1120;border:1px solid var(--line);overflow:hidden;min-width:110px}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent),var(--ok));border-radius:99px}
+  .bar.hot i{background:linear-gradient(90deg,var(--warn),var(--bad))}
+  /* feed */
+  .feed{max-height:420px;overflow:auto}
+  .feedrow{display:flex;gap:10px;align-items:baseline;padding:8px 2px;border-bottom:1px solid var(--line);font-size:13px;flex-wrap:wrap}
+  .feedrow time{color:var(--muted);font-size:11.5px;white-space:nowrap}
+  .authwrap{max-width:440px;margin:9vh auto 0}
+  .kbd-hint{font-size:12px;color:var(--muted)}
+  .bellwrap{position:relative}
+  .bell{background:var(--chip);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:9px 13px;cursor:pointer;font-size:15px}
+  .badge{position:absolute;top:-7px;right:-7px;background:var(--bad);color:#fff;border-radius:99px;min-width:20px;height:20px;font-size:11px;font-weight:700;display:grid;place-items:center;padding:0 5px}
+  .alertpanel{position:absolute;right:0;top:48px;width:380px;max-width:88vw;background:var(--card2);border:1px solid var(--line);border-radius:13px;padding:14px;box-shadow:0 18px 44px rgba(0,0,0,.5);z-index:50;max-height:70vh;overflow:auto}
+  .issue{border:1px solid var(--line);border-radius:10px;padding:11px 12px;margin-top:9px;background:#0d1628}
+  .issue .sev{font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;font-weight:700}
+  .sev.error{color:var(--bad)} .sev.warning{color:var(--warn)} .sev.info{color:var(--accent)}
+  .jobgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:12px;margin-top:10px}
+  .job{background:#0d1628;border:1px solid var(--line);border-radius:12px;padding:14px}
+  .job .preview{font-size:12.5px;color:var(--muted);margin-top:8px;line-height:1.55;word-break:break-word}
+  .status-queued{color:var(--warn)} .status-running{color:var(--accent)} .status-done{color:var(--ok)} .status-failed{color:var(--bad)}
+</style>
+</head>
+<body>
+
+<!-- ======== auth (first-run / login) ======== -->
+<div id="authView" class="authwrap" style="padding:0 18px">
+  <div class="brand" style="border:0;justify-content:center">
+    <div class="logo">C</div>
+    <div><b>Creator Hub</b><span>Control room · v0.4</span></div>
+  </div>
+  <section class="card">
+    <h2 id="authTitle">Admin login</h2>
+    <div class="sub" id="authHint">Official-API hub for coding, office &amp; video teams. Provider keys stay encrypted on this machine.</div>
+    <label>Admin password</label>
+    <input type="password" id="password" autocomplete="current-password">
+    <button class="btn" id="authBtn" style="width:100%">Log in</button>
+    <div class="msg" id="authMsg"></div>
+  </section>
+</div>
+
+<!-- ======== app ======== -->
+<div id="appView" class="layout hidden">
+  <aside>
+    <div class="brand"><div class="logo">C</div><div><b>Creator Hub</b><span>Control room · v0.4</span></div></div>
+    <nav id="nav">
+      <button data-section="overview" class="active"><span class="ico">◈</span><span class="lbl">Overview</span></button>
+      <button data-section="providers"><span class="ico">⬢</span><span class="lbl">Providers</span></button>
+      <button data-section="balancer"><span class="ico">⇄</span><span class="lbl">Load Balancer</span></button>
+      <button data-section="people"><span class="ico">👥</span><span class="lbl">Employees &amp; Agents</span></button>
+      <button data-section="jobs"><span class="ico">▤</span><span class="lbl">Jobs &amp; Agents</span></button>
+      <button data-section="usage"><span class="ico">▦</span><span class="lbl">Usage &amp; Logs</span></button>
+      <button data-section="settings"><span class="ico">⚙</span><span class="lbl">Settings</span></button>
+    </nav>
+    <div class="sidefoot">
+      <div><span class="livedot"></span><span id="liveLabel">Live · refreshes every 5s</span></div>
+      <div style="margin-top:8px">Base URL for tools:<br><code id="baseUrlSide"></code></div>
+      <button class="ghost" id="logoutBtn" style="margin-top:12px">Log out</button>
+    </div>
+  </aside>
+
+  <main>
+    <header class="top">
+      <div>
+        <h1 id="pageTitle">Overview</h1>
+        <div class="sub" id="pageSub">Every provider, employee and request — one screen.</div>
+      </div>
+      <div style="display:flex;gap:14px;align-items:flex-start">
+        <div class="sub">Employees / agents connect to <code id="baseUrl"></code><br>with their own hub key · model = <code>hub-cheap</code> / <code>hub-fast</code> / <code>hub-quality</code></div>
+        <div class="bellwrap">
+          <button class="bell" id="bellBtn" title="Alerts (Hub Doctor)">🔔 Alerts</button>
+          <span class="badge hidden" id="bellBadge">0</span>
+          <div class="alertpanel hidden" id="alertPanel">
+            <h2>Alerts</h2>
+            <div class="sub">Hub Doctor checks your setup and lists what needs attention, with the fix.</div>
+            <div id="alertList"></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <div id="licenseBanner" class="hidden" style="margin:0 0 16px;padding:12px 16px;border-radius:12px;border:1px solid var(--border,#333);font-size:14px"></div>
+
+    <!-- ===== OVERVIEW ===== -->
+    <section data-panel="overview">
+      <div class="stats">
+        <div class="stat"><b id="stReqToday">–</b><span>Requests today</span><div class="delta" id="stReqMonth"></div></div>
+        <div class="stat"><b id="stTokMonth">–</b><span>Tokens this month</span><div class="delta" id="stTokToday"></div></div>
+        <div class="stat"><b id="stProv">–</b><span>Active providers</span><div class="delta">official API accounts</div></div>
+        <div class="stat"><b id="stPeople">–</b><span>Employees &amp; agents</span><div class="delta">with hub keys enabled</div></div>
+        <div class="stat"><b id="stFail">–</b><span>Failovers this month</span><div class="delta">requests saved by fallback routes</div></div>
+        <div class="stat"><b id="stErr">–</b><span>Errors this month</span><div class="delta">failed requests</div></div>
+        <div class="stat"><b id="stCost">–</b><span>Estimated cost this month</span><div class="delta" id="stCostToday">from admin-entered prices · local models $0</div></div>
+      </div>
+
+      <div class="card">
+        <h3>Requests — last 14 days</h3>
+        <div id="chart"></div>
+      </div>
+
+      <div class="grid2">
+        <div class="card">
+          <h2>Providers</h2>
+          <div class="sub">Your official API accounts. Status, health and request counts update live.</div>
+          <div class="provgrid" id="provCards"></div>
+        </div>
+        <div class="card">
+          <h2>Live request feed</h2>
+          <div class="sub">Who asked, which route served it, how fast. Newest first.</div>
+          <div class="feed" id="feed" style="margin-top:8px"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Load Balancer</h2>
+        <div class="sub">Each alias tries its routes in order. If a provider is rate-limited or down, the next route takes over automatically and the failing provider cools down.</div>
+        <div id="lbDiagram"></div>
+      </div>
+    </section>
+
+    <!-- ===== PROVIDERS ===== -->
+    <section data-panel="providers" class="hidden">
+      <div class="card">
+        <h2>Add a provider (official API key)</h2>
+        <div class="sub">Log in on the provider's own website once, create an API key there, and paste only that key here. It is stored encrypted on this machine and never shown again. Creator Hub never stores ChatGPT/Gemini/Grok passwords or login sessions. You can add <b>several entries of the same type</b> with different labels (e.g. "Gemini main" + "Gemini backup") and route between them for failover. <b>No API key?</b> Add <b>Magnitude</b> or Ollama — free local models on your own PC (Magnitude default base URL <code>http://127.0.0.1:10100/inference/v1</code>; copy the exact base URL Magnitude shows if yours differs).</div>
+        <div class="row">
+          <div><label>Name</label><input id="provName" placeholder="e.g. Gemini main"></div>
+          <div><label>Type</label><select id="provType">
+            <option value="gemini">Gemini API</option>
+            <option value="openai">OpenAI API</option>
+            <option value="anthropic">Anthropic Claude API</option>
+            <option value="openrouter">OpenRouter</option>
+            <option value="magnitude">Magnitude (local, free, no key)</option>
+            <option value="ollama">Ollama (local, no key)</option>
+            <option value="custom">Custom OpenAI-compatible</option>
+          </select></div>
+          <div><label>Base URL (blank = default)</label><input id="provBase" placeholder="default for type"></div>
+          <div><label>API key (stored encrypted; blank for local)</label><input type="password" id="provKey" placeholder="paste key here"></div>
+          <div><label>Price input $ / 1M tokens (optional)</label><input type="number" id="provPriceIn" min="0" step="any" placeholder="0 = unknown / local free"></div>
+          <div><label>Price output $ / 1M tokens (optional)</label><input type="number" id="provPriceOut" min="0" step="any" placeholder="0 = unknown / local free"></div>
+        </div>
+        <button class="btn" id="addProvBtn">Add provider</button>
+        <div class="msg" id="provMsg"></div>
+      </div>
+      <div class="card">
+        <h2>Connected providers</h2>
+        <div class="provgrid" id="provCardsFull"></div>
+      </div>
+    </section>
+
+    <!-- ===== LOAD BALANCER ===== -->
+    <section data-panel="balancer" class="hidden">
+      <div class="card">
+        <h2>Add a route</h2>
+        <div class="sub">Routes are tried top-to-bottom per alias. First route = primary, the rest are fallbacks. On 429 / 5xx / network error the hub fails over to the next route and cools the failing provider down (Settings).</div>
+        <div class="row">
+          <div><label>Alias (what employees ask for)</label><select id="aliasName"><option>hub-cheap</option><option>hub-fast</option><option>hub-quality</option></select></div>
+          <div><label>Provider</label><select id="aliasProvider"></select></div>
+          <div><label>Provider model name</label><input id="aliasModel" placeholder="e.g. gemini-2.0-flash"></div>
+        </div>
+        <button class="btn" id="addRouteBtn">Add route (appended = fallback)</button>
+        <div class="msg" id="aliasMsg"></div>
+      </div>
+      <div class="card">
+        <h2>Routing map</h2>
+        <div id="lbDiagramFull"></div>
+      </div>
+    </section>
+
+    <!-- ===== PEOPLE ===== -->
+    <section data-panel="people" class="hidden">
+      <div class="card">
+        <h2>Create an employee / agent hub key</h2>
+        <div class="sub">One key per person or AI agent. They never see the real provider keys. Set a monthly budget and which aliases they may use; disable a key and access stops instantly.</div>
+        <div class="row">
+          <div><label>Name</label><input id="keyName" placeholder="e.g. Sara — video team"></div>
+          <div><label>Role</label><select id="keyRole"><option>coder</option><option>video</option><option>office</option><option>admin</option></select></div>
+          <div><label>Monthly request budget (0 = unlimited)</label><input type="number" id="keyBudget" value="0" min="0"></div>
+          <div><label>Allowed aliases (comma list, blank = all)</label><input id="keyAliases" placeholder="hub-cheap, hub-fast"></div>
+        </div>
+        <button class="btn" id="addKeyBtn">Create hub key</button>
+        <div class="notice" id="newKeyBox">Give this key to the employee/agent now — it is shown only once:<br><code id="newKey"></code><br><span class="sub">Base URL: <code id="baseUrlKey"></code> · Model: hub-cheap / hub-fast / hub-quality</span></div>
+        <div class="msg" id="keyMsg"></div>
+      </div>
+      <div class="card">
+        <h2>Employees &amp; agents</h2>
+        <table><thead><tr><th>Name</th><th>Role</th><th>Key</th><th>Usage this month</th><th></th><th>Status</th><th></th></tr></thead><tbody id="keyTable"></tbody></table>
+      </div>
+    </section>
+
+    <!-- ===== JOBS ===== -->
+    <section data-panel="jobs" class="hidden">
+      <div class="card">
+        <h2>Jobs &amp; Agents</h2>
+        <div class="sub">Background work queue. Employees/agents submit with <code>POST /v1/jobs</code> (their hub key, alias + messages, optional priority); jobs run one at a time so renders and long tasks never pile up, retry once on failure, and survive hub restarts. Jobs running longer than the stall limit (Settings) are flagged <span class="warn">stalled</span>.</div>
+        <div class="stats" style="margin-top:14px">
+          <div class="stat"><b id="jobQueued">–</b><span>Queued</span></div>
+          <div class="stat"><b id="jobRunning">–</b><span>Running</span></div>
+          <div class="stat"><b id="jobDone">–</b><span>Done</span></div>
+          <div class="stat"><b id="jobFailed">–</b><span>Failed</span></div>
+          <div class="stat"><b id="jobStalled">–</b><span>Stalled</span></div>
+        </div>
+        <div class="jobgrid" id="jobCards"></div>
+      </div>
+    </section>
+
+    <!-- ===== USAGE ===== -->
+    <section data-panel="usage" class="hidden">
+      <div class="card">
+        <h3>Requests — last 14 days</h3>
+        <div id="chartUsage"></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <h2>Per employee / agent (this month)</h2>
+          <table><thead><tr><th>Who</th><th>Requests</th><th>Tokens</th><th>Est. cost</th><th>Errors</th></tr></thead><tbody id="perKeyTable"></tbody></table>
+        </div>
+        <div class="card">
+          <h2>Per provider (this month)</h2>
+          <table><thead><tr><th>Provider</th><th>Requests</th><th>Tokens</th><th>Est. cost</th><th>Failovers</th><th>Errors</th></tr></thead><tbody id="perProvTable"></tbody></table>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Request log</h2>
+        <table><thead><tr><th>Time</th><th>Who</th><th>Alias → provider / model</th><th>Status</th><th>Latency</th><th>Tokens</th></tr></thead><tbody id="usageTable"></tbody></table>
+      </div>
+    </section>
+
+    <!-- ===== SETTINGS ===== -->
+    <section data-panel="settings" class="hidden">
+      <div class="card">
+        <h2>License</h2>
+        <div class="sub" id="licenseStatus" style="line-height:1.9">Loading license status…</div>
+        <label>Paste license key (CH1.…)</label>
+        <textarea id="licenseKey" rows="3" placeholder="CH1.…" style="width:100%"></textarea>
+        <div style="display:flex;gap:10px;margin-top:10px">
+          <button class="btn" id="activateLicenseBtn">Activate license</button>
+          <button class="ghost" id="deactivateLicenseBtn">Deactivate</button>
+        </div>
+        <div class="msg" id="licenseMsg"></div>
+        <div class="sub" style="margin-top:8px">14-day free trial with full Solo features. Seats = enabled employee/agent hub keys (Solo 2 · Office per license · Creator Pro per license + Video Kit when it ships). Offline activation — no account, no phone-home. Your data is never deleted if a license ends; only the hub API pauses.</div>
+      </div>
+      <div class="card">
+        <h2>Hub settings</h2>
+        <div class="row">
+          <div><label>Provider cooldown after failure (seconds)</label><input type="number" id="setCooldown" min="0" max="3600"></div>
+          <div><label>Job stall limit (minutes)</label><input type="number" id="setStall" min="1" max="1440"></div>
+        </div>
+        <button class="btn" id="saveSettingsBtn">Save settings</button>
+        <div class="msg" id="settingsMsg"></div>
+      </div>
+      <div class="card">
+        <h2>Hub Doctor</h2>
+        <div class="sub">Automatic setup checks: providers, routes, budgets, jobs and keyfile safety. Fix hints included.</div>
+        <div id="doctorList"></div>
+      </div>
+      <div class="card">
+        <h2>How employees connect</h2>
+        <div class="sub" style="line-height:1.9">
+          Base URL: <code id="baseUrlSettings"></code><br>
+          API key: their personal hub key (<code>ch_…</code>)<br>
+          Model: <code>hub-cheap</code> (routine work) · <code>hub-fast</code> (everyday) · <code>hub-quality</code> (hard tasks)<br>
+          Works with any OpenAI-compatible tool or coding agent.
+        </div>
+      </div>
+      <div class="card">
+        <h2>Security</h2>
+        <div class="sub" style="line-height:1.8">
+          Provider API keys are encrypted (AES-256-GCM) on this machine and are never returned by the dashboard.
+          Hub keys are stored hashed and shown once. Keep this hub on your office LAN/VPN only — never expose the
+          admin dashboard to the public internet. Back up the data folder and master key together.
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = localStorage.getItem('ch_admin_token') || '';
+let setupRequired = false;
+let providers = [], aliases = {}, hubKeys = [], usage = null, jobsData = null, doctor = null, license = null;
+let pollTimer = null;
+
+const base = location.origin + '/v1';
+for (const id of ['baseUrl','baseUrlSide','baseUrlKey','baseUrlSettings']) $(id).textContent = base;
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, {
+    ...opts,
+    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}), ...(opts.headers || {}) },
+  });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + r.status));
+  return data;
+}
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = (n) => Number(n || 0).toLocaleString();
+
+/* ---------- navigation ---------- */
+const TITLES = {
+  overview: ['Overview', 'Every provider, employee and request — one screen.'],
+  providers: ['Providers', 'Your official API accounts, connected once.'],
+  balancer: ['Load Balancer', 'Alias routes, failover order and cooldowns.'],
+  people: ['Employees & Agents', 'One hub key per person or agent, with budgets.'],
+  jobs: ['Jobs & Agents', 'Background queue: one job at a time, retries, stall watcher.'],
+  usage: ['Usage & Logs', 'Who used what, where it ran, what it cost in tokens.'],
+  settings: ['Settings', 'Cooldowns, connection details and security.'],
+};
+document.querySelectorAll('#nav button').forEach((b) => {
+  b.onclick = () => {
+    document.querySelectorAll('#nav button').forEach((x) => x.classList.toggle('active', x === b));
+    document.querySelectorAll('[data-panel]').forEach((p) => p.classList.toggle('hidden', p.dataset.panel !== b.dataset.section));
+    $('pageTitle').textContent = TITLES[b.dataset.section][0];
+    $('pageSub').textContent = TITLES[b.dataset.section][1];
+  };
+});
+
+/* ---------- auth ---------- */
+async function init() {
+  const st = await api('/api/admin/status');
+  setupRequired = st.setupRequired;
+  if (setupRequired) {
+    $('authTitle').textContent = 'First-run setup';
+    $('authHint').textContent = 'Set the admin password for this hub (at least 8 characters). You will use it to open this control room.';
+    $('authBtn').textContent = 'Set password & open control room';
+  }
+  if (token && !setupRequired) {
+    try { await loadAll(); showApp(); }
+    catch { token = ''; localStorage.removeItem('ch_admin_token'); }
+  }
+}
+function showApp() {
+  $('authView').classList.add('hidden');
+  $('appView').classList.remove('hidden');
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => { loadAll().catch(() => {}); }, 5000);
+}
+$('authBtn').onclick = async () => {
+  try {
+    const password = $('password').value;
+    if (setupRequired) { await api('/api/admin/setup', { method:'POST', body: JSON.stringify({ password }) }); setupRequired = false; }
+    const r = await api('/api/admin/login', { method:'POST', body: JSON.stringify({ password }) });
+    token = r.token; localStorage.setItem('ch_admin_token', token);
+    await loadAll(); showApp();
+  } catch (e) { $('authMsg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
+};
+$('password').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('authBtn').click(); });
+$('logoutBtn').onclick = async () => {
+  try { await api('/api/admin/logout', { method:'POST' }); } catch {}
+  token = ''; localStorage.removeItem('ch_admin_token'); location.reload();
+};
+
+/* ---------- rendering ---------- */
+function providerState(p) {
+  if (!p.enabled) return { cls:'off', label:'disabled' };
+  const h = p.health || {};
+  const cooling = h.cooldownUntil && new Date(h.cooldownUntil).getTime() > Date.now();
+  if (cooling) return { cls:'error', label:'cooling down until ' + new Date(h.cooldownUntil).toLocaleTimeString() };
+  if (h.status === 'ok') return { cls:'ok', label:'healthy' };
+  if (h.status === 'error') return { cls:'error', label:'error' };
+  return { cls:'unknown', label:'not tested yet' };
+}
+
+function providerCard(p, withActions) {
+  const st = providerState(p);
+  const stats = (usage && usage.perProvider && usage.perProvider[p.name]) || { requests:0, tokens:0, errors:0, failovers:0 };
+  const h = p.health || {};
+  return `<div class="prov">
+    <div class="head"><b><span class="dot ${st.cls}"></span>${esc(p.name)}</b><span class="pill">${esc(p.type)}</span></div>
+    <div class="meta">${esc(st.label)}${p.hasApiKey ? ' · key stored encrypted' : ' · no key (local)'}<br>${esc(p.baseUrl)}${(p.type==='magnitude'||p.type==='ollama') ? '<br>local inference · $0 token cost' : (p.priceInputPer1M||p.priceOutputPer1M) ? '<br>prices: $' + p.priceInputPer1M + ' in / $' + p.priceOutputPer1M + ' out per 1M tokens (estimated)' : '<br>prices not set — cost unknown'}${h.lastError ? '<br><span class="bad">' + esc(h.lastError) + '</span>' : ''}</div>
+    <div class="nums">
+      <div><b>${fmt(stats.requests)}</b>requests / mo</div>
+      <div><b>${fmt(stats.tokens)}</b>tokens / mo</div>
+      <div><b>${fmt(stats.failovers)}</b>failovers in</div>
+      <div><b>$${Number(stats.estimatedCostUsd||0).toFixed(4)}</b>est. cost / mo</div>
+    </div>
+    ${withActions ? `<div class="actions">
+      <button class="ghost" onclick="testProv('${p.id}')">Test</button>
+      <button class="ghost" onclick="toggleProv('${p.id}', ${!p.enabled})">${p.enabled ? 'Disable' : 'Enable'}</button>
+      <button class="ghost" onclick="editPrices('${p.id}')">Prices</button>
+      <button class="danger" onclick="delProv('${p.id}')">Delete</button>
+    </div>` : ''}
+  </div>`;
+}
+
+function lbDiagram(withDelete) {
+  const names = Object.keys(aliases);
+  if (!names.length) return '<div class="empty">No aliases yet.</div>';
+  return names.map((alias) => {
+    const routes = aliases[alias] || [];
+    const nodes = routes.map((r, i) => {
+      const p = providers.find((x) => x.id === r.providerId);
+      const st = p ? providerState(p) : { cls:'off', label:'missing' };
+      return `${i ? '<div class="arrow"><div>→<small>failover</small></div></div>' : ''}
+        <div class="node ${i === 0 ? 'primary' : ''}">
+          <div class="role">${i === 0 ? 'Primary' : 'Fallback ' + i}</div>
+          <b><span class="dot ${st.cls}"></span>${esc(p ? p.name : r.providerId)}</b>
+          <div class="model">${esc(r.model)} · ${esc(st.label)}</div>
+          ${withDelete ? `<button class="ghost" style="margin-top:8px" onclick="delRoute('${esc(alias)}', ${i})">Remove route</button>` : ''}
+        </div>`;
+    }).join('');
+    return `<div class="aliasblock">
+      <div class="ahead"><code style="font-size:14px">${esc(alias)}</code>
+      <span class="sub">${routes.length ? routes.length + ' route' + (routes.length > 1 ? 's · automatic failover on' : ' · add a fallback for failover') : 'no routes yet — add one in Load Balancer'}</span></div>
+      <div class="flow">
+        <div class="node clientnode"><div class="role">Employees &amp; agents ask for</div><b>${esc(alias)}</b><div class="model">one model name, any tool</div></div>
+        ${routes.length ? '<div class="arrow"><div>→<small>routes to</small></div></div>' + nodes : ''}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function chartSvg(daily) {
+  if (!daily || !daily.length || daily.every((d) => d.requests === 0)) {
+    return '<div class="empty">No requests yet. Add a provider, set a route, create an employee key — then send your first request and this chart fills with real data.</div>';
+  }
+  const W = 860, H = 190, padB = 26, padT = 18;
+  const max = Math.max(...daily.map((d) => d.requests), 1);
+  const bw = W / daily.length;
+  const bars = daily.map((d, i) => {
+    const h = Math.max(2, ((H - padB - padT) * d.requests) / max);
+    const x = i * bw + bw * 0.18, y = H - padB - h, w = bw * 0.64;
+    const label = d.date.slice(5);
+    return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="url(#g)"><title>${d.date}: ${d.requests} requests, ${fmt(d.tokens)} tokens, ${d.failovers} failovers, ${d.errors} errors</title></rect>
+      ${d.requests ? `<text x="${x + w / 2}" y="${y - 5}" fill="#8fa1c0" font-size="10.5" text-anchor="middle">${d.requests}</text>` : ''}
+      <text x="${x + w / 2}" y="${H - 8}" fill="#5f7195" font-size="9.5" text-anchor="middle">${label}</text>`;
+  }).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto" role="img" aria-label="Requests per day, last 14 days">
+    <defs><linearGradient id="g" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#4f8cff"/><stop offset="1" stop-color="#7c5cff"/></linearGradient></defs>
+    ${bars}</svg>`;
+}
+
+function render() {
+  const t = usage.totals;
+  $('stReqToday').textContent = fmt(t.requestsToday);
+  $('stReqMonth').textContent = fmt(t.requestsThisMonth) + ' this month';
+  $('stTokMonth').textContent = fmt(t.tokensThisMonth);
+  $('stTokToday').textContent = fmt(t.tokensToday) + ' today';
+  $('stProv').textContent = t.activeProviders + ' / ' + t.totalProviders;
+  $('stPeople').textContent = t.activeHubKeys + ' / ' + t.totalHubKeys;
+  $('stFail').textContent = fmt(t.failoversThisMonth);
+  $('stErr').textContent = fmt(t.errorsThisMonth);
+  $('stCost').textContent = '$' + Number(t.estimatedCostThisMonthUsd || 0).toFixed(4);
+  $('stCostToday').textContent = '$' + Number(t.estimatedCostTodayUsd || 0).toFixed(4) + ' today · estimated, local models $0';
+
+  $('chart').innerHTML = chartSvg(usage.daily);
+  $('chartUsage').innerHTML = chartSvg(usage.daily);
+
+  const cards = providers.map((p) => providerCard(p, false)).join('');
+  const cardsFull = providers.map((p) => providerCard(p, true)).join('');
+  const noProv = '<div class="empty">No providers yet. Go to <b>Providers</b> and add your first official API key — a free Gemini API key or local Ollama is enough to start.</div>';
+  $('provCards').innerHTML = cards || noProv;
+  $('provCardsFull').innerHTML = cardsFull || noProv;
+
+  $('lbDiagram').innerHTML = lbDiagram(false);
+  $('lbDiagramFull').innerHTML = lbDiagram(true);
+
+  const sel = $('aliasProvider');
+  const prev = sel.value;
+  sel.innerHTML = providers.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  if (prev) sel.value = prev;
+
+  $('feed').innerHTML = usage.recent.slice(0, 25).map((u) => `
+    <div class="feedrow">
+      <time>${esc(new Date(u.timestamp).toLocaleTimeString())}</time>
+      <b>${esc(u.hubKeyName)}</b>
+      <code>${esc(u.alias)}</code><span class="sub">→ ${esc(u.provider || '—')} / ${esc(u.model || '—')}</span>
+      ${u.failover ? '<span class="pill warn">failover</span>' : ''}
+      <span class="${u.status < 300 ? 'ok' : 'bad'}">${u.status}</span>
+      <span class="sub">${u.latencyMs} ms${u.usage && u.usage.total_tokens ? ' · ' + fmt(u.usage.total_tokens) + ' tok' : ''}</span>
+    </div>`).join('')
+    || '<div class="empty">No requests yet — the feed lights up with your first real request.</div>';
+
+  $('keyTable').innerHTML = hubKeys.map((k) => {
+    const budget = k.monthlyRequestBudget || 0;
+    const pct = budget ? Math.min(100, Math.round((k.requestsThisMonth / budget) * 100)) : 0;
+    return `<tr>
+      <td><b>${esc(k.name)}</b></td><td><span class="pill">${esc(k.role)}</span></td>
+      <td><code>${esc(k.prefix)}…</code></td>
+      <td>${fmt(k.requestsThisMonth)} / ${budget ? fmt(budget) : '∞'}${budget ? ' (' + pct + '%)' : ''}</td>
+      <td>${budget ? `<div class="bar ${pct >= 85 ? 'hot' : ''}"><i style="width:${pct}%"></i></div>` : '<span class="sub">unlimited</span>'}</td>
+      <td>${k.enabled ? '<span class="ok">● enabled</span>' : '<span class="bad">● disabled</span>'}</td>
+      <td style="white-space:nowrap"><button class="ghost" onclick="toggleKey('${k.id}', ${!k.enabled})">${k.enabled ? 'Disable' : 'Enable'}</button>
+          <button class="danger" onclick="delKey('${k.id}')">Delete</button></td></tr>`;
+  }).join('') || '<tr><td colspan="7" class="empty">No hub keys yet. Create one per employee or agent above.</td></tr>';
+
+  const perKey = Object.entries(usage.perKey || {});
+  $('perKeyTable').innerHTML = perKey.map(([name, v]) =>
+    `<tr><td>${esc(name)}</td><td>${fmt(v.requests)}</td><td>${fmt(v.tokens)}</td><td>$${Number(v.estimatedCostUsd||0).toFixed(4)}</td><td>${fmt(v.errors)}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">No usage this month yet.</td></tr>';
+
+  const perProv = Object.entries(usage.perProvider || {});
+  $('perProvTable').innerHTML = perProv.map(([name, v]) =>
+    `<tr><td>${esc(name)}</td><td>${fmt(v.requests)}</td><td>${fmt(v.tokens)}</td><td>$${Number(v.estimatedCostUsd||0).toFixed(4)}</td><td>${fmt(v.failovers)}</td><td>${fmt(v.errors)}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="empty">No provider traffic this month yet.</td></tr>';
+
+  // jobs
+  const jc = (jobsData && jobsData.counts) || { queued:0, running:0, done:0, failed:0, stalled:0 };
+  $('jobQueued').textContent = jc.queued; $('jobRunning').textContent = jc.running;
+  $('jobDone').textContent = jc.done; $('jobFailed').textContent = jc.failed; $('jobStalled').textContent = jc.stalled;
+  $('jobCards').innerHTML = ((jobsData && jobsData.jobs) || []).map((j) => {
+    const answer = j.status === 'done' && j.result && j.result.choices && j.result.choices[0]
+      ? j.result.choices[0].message.content : '';
+    const preview = answer ? esc(String(answer).slice(0, 220)) : esc(j.error || '');
+    const dur = j.durationMs != null ? (j.durationMs / 1000).toFixed(1) + 's' : '—';
+    return `<div class="job">
+      <div class="head" style="display:flex;justify-content:space-between;gap:8px">
+        <b>${esc(j.hubKeyName)}</b>
+        <span class="pill status-${esc(j.status)}">${esc(j.status)}${j.stalled ? ' · stalled' : ''}</span>
+      </div>
+      <div class="meta" style="font-size:12px;color:var(--muted);margin-top:6px;line-height:1.7">
+        <code>${esc(j.alias)}</code> → ${esc(j.provider || '—')} / ${esc(j.model || '—')}<br>
+        priority ${j.priority} · attempts ${j.attempts} · duration ${dur}<br>
+        queued ${esc(new Date(j.createdAt).toLocaleString())}
+      </div>
+      ${preview ? `<div class="preview">${preview}</div>` : ''}
+    </div>`;
+  }).join('') || '<div class="empty">No jobs yet. Agents submit with POST /v1/jobs; finished results appear here.</div>';
+
+  // license status + banner
+  if (license) {
+    const lic = license;
+    const expiry = lic.status === 'trial'
+      ? `Trial ends ${new Date(lic.trialEndsAt).toLocaleDateString()} (${lic.trialDaysLeft} day(s) left)`
+      : (lic.expiresAt ? `Expires ${new Date(lic.expiresAt).toLocaleDateString()}` : 'No expiry (perpetual for this major version)');
+    $('licenseStatus').innerHTML =
+      `Status: <b>${esc(lic.status)}</b> · Tier: <b>${esc(lic.tierLabel)}</b><br>` +
+      `Seats: <b>${lic.seatsUsed} / ${lic.seats}</b> enabled hub keys<br>` +
+      (lic.issuedTo ? `Issued to: ${esc(lic.issuedTo)}<br>` : '') +
+      `${esc(expiry)}` +
+      (lic.licenseProblem ? `<br><span class="bad">${esc(lic.licenseProblem)}</span>` : '');
+    const banner = $('licenseBanner');
+    if (lic.status === 'expired') {
+      banner.className = ''; banner.style.background = 'rgba(220,60,60,.14)';
+      banner.innerHTML = '<b>Read-only mode: trial/license ended — hub API is paused.</b> Dashboard and data still work. Activate a license in Settings → License.';
+    } else if (lic.status === 'grace') {
+      banner.className = ''; banner.style.background = 'rgba(240,180,60,.14)';
+      banner.innerHTML = `<b>License expired — offline grace period:</b> ${lic.graceDaysLeft} day(s) left before read-only mode. Renew in Settings → License.`;
+    } else if (lic.status === 'trial') {
+      banner.className = ''; banner.style.background = 'rgba(240,180,60,.14)';
+      banner.innerHTML = `<b>Free trial:</b> ${lic.trialDaysLeft} day(s) left (full Solo features, ${lic.seats} seats). Activate a license in Settings → License to keep the hub API running.`;
+    } else {
+      banner.className = 'hidden'; banner.innerHTML = '';
+    }
+  }
+
+  // doctor + alerts
+  const issues = (doctor && doctor.issues) || [];
+  const issueHtml = issues.map((i) => `<div class="issue">
+      <span class="sev ${esc(i.severity)}">${esc(i.severity)}</span>
+      <b style="display:block;margin-top:3px">${esc(i.title)}</b>
+      <div class="sub" style="margin-top:4px">${esc(i.detail)}</div>
+      <div class="sub" style="margin-top:4px"><b>Fix:</b> ${esc(i.fix)}</div>
+    </div>`).join('') || '<div class="empty">All checks passed. Hub is healthy.</div>';
+  $('doctorList').innerHTML = issueHtml;
+  const alertCount = issues.filter((i) => i.severity !== 'info').length;
+  $('bellBadge').textContent = alertCount;
+  $('bellBadge').classList.toggle('hidden', alertCount === 0);
+  $('alertList').innerHTML = issueHtml;
+
+  $('usageTable').innerHTML = usage.recent.map((u) => `<tr>
+    <td>${esc(new Date(u.timestamp).toLocaleString())}</td><td>${esc(u.hubKeyName)}</td>
+    <td><code>${esc(u.alias)}</code> → ${esc(u.provider || '—')} / <code>${esc(u.model || '—')}</code>${u.failover ? ' <span class="pill warn">failover</span>' : ''}</td>
+    <td class="${u.status < 300 ? 'ok' : 'bad'}">${u.status}</td>
+    <td>${u.latencyMs} ms</td><td>${u.usage && u.usage.total_tokens ? fmt(u.usage.total_tokens) : '—'}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="empty">No requests yet.</td></tr>';
+}
+
+async function loadAll() {
+  const [prov, keys, al, usg, settings, jobs, doc, lic] = await Promise.all([
+    api('/api/admin/providers'), api('/api/admin/hub-keys'),
+    api('/api/admin/aliases'), api('/api/admin/usage'), api('/api/admin/settings'),
+    api('/api/admin/jobs'), api('/api/admin/doctor'), api('/api/admin/license'),
+  ]);
+  providers = prov.providers; hubKeys = keys.hubKeys; aliases = al.aliases; usage = usg;
+  jobsData = jobs; doctor = doc; license = lic.license;
+  if (document.activeElement !== $('setCooldown')) $('setCooldown').value = settings.settings.cooldownSeconds;
+  if (document.activeElement !== $('setStall')) $('setStall').value = settings.settings.jobStallMinutes;
+  render();
+}
+
+/* ---------- actions ---------- */
+window.testProv = async (id) => { const r = await api(`/api/admin/providers/${id}/test`, { method:'POST' }); $('provMsg').innerHTML = r.ok ? '<span class="ok">Provider reachable ✓</span>' : '<span class="bad">Test failed: ' + esc(r.error || ('HTTP ' + r.status)) + '</span>'; loadAll(); };
+window.toggleProv = async (id, enabled) => { await api(`/api/admin/providers/${id}`, { method:'PATCH', body: JSON.stringify({ enabled }) }); loadAll(); };
+window.delProv = async (id) => { if (confirm('Delete this provider and its routes?')) { await api(`/api/admin/providers/${id}`, { method:'DELETE' }); loadAll(); } };
+window.editPrices = async (id) => {
+  const p = providers.find((x) => x.id === id);
+  const inP = prompt('Estimated price: USD per 1M INPUT tokens for ' + p.name + ' (0 = unknown)', p.priceInputPer1M || 0);
+  if (inP === null) return;
+  const outP = prompt('Estimated price: USD per 1M OUTPUT tokens for ' + p.name + ' (0 = unknown)', p.priceOutputPer1M || 0);
+  if (outP === null) return;
+  await api(`/api/admin/providers/${id}`, { method:'PATCH', body: JSON.stringify({ priceInputPer1M: Number(inP), priceOutputPer1M: Number(outP) }) });
+  loadAll();
+};
+$('bellBtn').onclick = () => { $('alertPanel').classList.toggle('hidden'); };
+window.toggleKey = async (id, enabled) => { await api(`/api/admin/hub-keys/${id}`, { method:'PATCH', body: JSON.stringify({ enabled }) }); loadAll(); };
+window.delKey = async (id) => { if (confirm('Delete this hub key? The employee/agent will lose access immediately.')) { await api(`/api/admin/hub-keys/${id}`, { method:'DELETE' }); loadAll(); } };
+window.delRoute = async (alias, i) => { aliases[alias].splice(i, 1); await api('/api/admin/aliases', { method:'PUT', body: JSON.stringify({ aliases }) }); loadAll(); };
+
+$('addProvBtn').onclick = async () => {
+  try {
+    await api('/api/admin/providers', { method:'POST', body: JSON.stringify({
+      name: $('provName').value, type: $('provType').value,
+      baseUrl: $('provBase').value || undefined, apiKey: $('provKey').value || undefined,
+      priceInputPer1M: Number($('provPriceIn').value || 0),
+      priceOutputPer1M: Number($('provPriceOut').value || 0),
+    })});
+    $('provKey').value = ''; $('provMsg').innerHTML = '<span class="ok">Provider added. Key stored encrypted.</span>'; loadAll();
+  } catch (e) { $('provMsg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
+};
+$('addRouteBtn').onclick = async () => {
+  try {
+    if (!$('aliasProvider').value) throw new Error('Add a provider first (Providers section).');
+    if (!$('aliasModel').value.trim()) throw new Error('Enter the provider model name.');
+    const alias = $('aliasName').value;
+    aliases[alias] = aliases[alias] || [];
+    aliases[alias].push({ providerId: $('aliasProvider').value, model: $('aliasModel').value.trim() });
+    await api('/api/admin/aliases', { method:'PUT', body: JSON.stringify({ aliases }) });
+    $('aliasMsg').innerHTML = '<span class="ok">Route added.</span>'; loadAll();
+  } catch (e) { $('aliasMsg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
+};
+$('addKeyBtn').onclick = async () => {
+  try {
+    const allowed = $('keyAliases').value.split(',').map((s) => s.trim()).filter(Boolean);
+    const r = await api('/api/admin/hub-keys', { method:'POST', body: JSON.stringify({
+      name: $('keyName').value, role: $('keyRole').value,
+      monthlyRequestBudget: Number($('keyBudget').value || 0), allowedAliases: allowed,
+    })});
+    $('newKey').textContent = r.key; $('newKeyBox').style.display = 'block';
+    $('keyMsg').innerHTML = '<span class="ok">Hub key created.</span>'; loadAll();
+  } catch (e) { $('keyMsg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
+};
+$('saveSettingsBtn').onclick = async () => {
+  try {
+    await api('/api/admin/settings', { method:'PUT', body: JSON.stringify({ cooldownSeconds: Number($('setCooldown').value), jobStallMinutes: Number($('setStall').value) }) });
+    $('settingsMsg').innerHTML = '<span class="ok">Settings saved.</span>';
+  } catch (e) { $('settingsMsg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
+};
+
+$('activateLicenseBtn').onclick = async () => {
+  try {
+    const r = await api('/api/admin/license/activate', { method:'POST', body: JSON.stringify({ key: $('licenseKey').value }) });
+    $('licenseKey').value = '';
+    $('licenseMsg').innerHTML = '<span class="ok">License activated: ' + esc(r.license.tierLabel) + ', ' + r.license.seats + ' seats.</span>';
+    loadAll();
+  } catch (e) { $('licenseMsg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
+};
+$('deactivateLicenseBtn').onclick = async () => {
+  if (!confirm('Deactivate the license on this machine? The hub returns to trial/expired state.')) return;
+  try {
+    await api('/api/admin/license/deactivate', { method:'POST', body: '{}' });
+    $('licenseMsg').innerHTML = '<span class="ok">License deactivated.</span>';
+    loadAll();
+  } catch (e) { $('licenseMsg').innerHTML = '<span class="bad">' + esc(e.message) + '</span>'; }
+};
+
+init();
+</script>
+</body>
+</html>

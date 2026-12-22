@@ -1,4 +1,4 @@
-# LocalBotz — Tauri desktop app (v2.0, Milestone 4)
+# LocalBotz — Tauri desktop app (v2.0 + Creator Hub merge, Phase 1)
 
 The new LocalBotz desktop app: a Tauri (Rust) shell + React/TypeScript/Tailwind
 frontend + a Python sidecar for the agent runtime and local services. Windows
@@ -7,10 +7,13 @@ your PC except the activation/heartbeat calls to the LocalBotz license server
 on the VPS, which carry only the account email or license key, the device
 hash, the app version and the last heartbeat.
 
-This repo is Milestones 2–4: **app shell + activation, sessions with
-local models, and the agent loop with tools + artifacts**. Milestones 5–7
-(bots + routines, library, polish) are next — their pages exist, look
-right, and do not claim features that don't work yet.
+Milestones 2–4: **app shell + activation, sessions with local models,
+and the agent loop with tools + artifacts**, plus the Phase 1
+**Creator Hub merge**: hub provider engine sidecar (load balancing,
+failover, employee keys, budgets, usage/cost, MCP), Hub page,
+hub-alias cloud chat in Sessions, **Your machine** hardware/model-fit
+screen, and **LocalBotz Engine** (own GGUF model manager; llama.cpp
+bundling pending — see MERGE_NOTES.md). Demo: DEMO.md.
 
 ## Layout
 
@@ -613,3 +616,7 @@ The 7d/30d switch re-fetches and re-renders. Charts are hand-rolled SVG
    and payments).
 7. Polish (themes, notifications, keyboard shortcuts, auto-update,
    installers).
+8. Creator Hub merge Phase 1 — **done in this repo** (hub sidecar,
+   merged Free/Pro/Team licensing, Hub page, hub-alias Sessions,
+   Your machine + LocalBotz Engine; Windows/llama.cpp bundling and
+   signing remain — see MERGE_NOTES.md).

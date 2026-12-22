@@ -106,6 +106,140 @@ export interface HardwareInfo {
   suggested_reason: string;
 }
 
+export interface MachineModelFit {
+  id: string;
+  name: string;
+  weights_gb: number;
+  needed_gb: number;
+  ollama: string;
+  note: string;
+  rating: "runs_well" | "offload" | "too_big";
+  speed: string;
+  est_tok_per_sec: number | null;
+  gpu_fit_fraction: number;
+  fit_label: string;
+}
+
+export interface MachineInfo {
+  machine_name: string;
+  os: string;
+  cpu: { name: string; cores: number };
+  ram_total_gb: number;
+  ram_free_gb: number;
+  gpu: {
+    name: string;
+    vram_gb: number | null;
+    vram_used_gb: number | null;
+    shared: boolean;
+    source: string;
+  } | null;
+  disk_free_gb: number;
+  disk_total_gb: number;
+  models: MachineModelFit[];
+}
+
+export interface LocalProviderStatus {
+  label: string;
+  reachable: boolean;
+  url: string;
+  models: string[];
+  loaded?: { name: string; size_gb: number; vram_gb: number }[];
+}
+
+export interface EngineModelSettings {
+  thinking: "off" | "high";
+  system_prompt: string;
+  temperature: number;
+  max_output_tokens: number;
+  top_p: number;
+  context_length: number;
+  gpu_layers: number | null; // null = auto
+  seed: number | null; // null = random
+}
+
+export interface EngineModel extends MachineModelFit {
+  quant: string;
+  license: string;
+  downloadable: boolean;
+  installed: boolean;
+  installed_gb: number;
+  loaded: boolean;
+  display_name: string;
+  supports_thinking: boolean;
+  settings: EngineModelSettings;
+  recommended: EngineModelSettings;
+  settings_customized: boolean;
+  download: { status: string; downloaded_gb: number; total_gb: number; error: string | null } | null;
+  custom?: boolean;
+  gated?: boolean;
+  source_url?: string | null;
+  context_length?: number | null;
+}
+
+export interface EngineSettingsResult {
+  id: string;
+  settings: EngineModelSettings;
+  recommended: EngineModelSettings;
+  supports_thinking: boolean;
+  customized: boolean;
+  reload_required?: boolean;
+}
+
+export interface ConnectionTool {
+  id: string;
+  name: string;
+  installed: boolean;
+  status: "connected" | "not_connected" | "not_installed";
+  command: string | null;
+  config_path: string | null;
+  config_exists: boolean;
+  mcp: boolean;
+  note: string;
+  install_url: string;
+}
+
+export interface HfQuant {
+  file: string;
+  quant: string;
+  size_gb: number;
+  rating: "runs_well" | "offload" | "too_big";
+  fit_label: string;
+  est_tok_per_sec: number | null;
+  gpu_fit_fraction: number;
+  needed_gb: number;
+  best: boolean;
+}
+
+export interface HfModel {
+  repo: string;
+  author: string;
+  downloads: number;
+  likes: number;
+  gated: boolean;
+  license: string | null;
+  quant_count: number;
+  quants: HfQuant[];
+  best_quant: HfQuant | null;
+  rating: string;
+  fit_label: string;
+  est_tok_per_sec: number | null;
+  url: string;
+}
+
+export interface EngineStatus {
+  backend: string;
+  loaded: {
+    id: string;
+    display_name: string;
+    backend: string;
+    weights_gb_estimate: number;
+    context_gb_estimate: number;
+    license: string;
+  } | null;
+  idle_unload_minutes: number;
+  ram_cap_gb: number;
+}
+
 export interface ChatSession {
   id: string;
   title: string;
@@ -351,6 +485,59 @@ export const sidecar = {
       "GET",
       "/vps/starters",
     ),
+  connections: () =>
+    request<{ tools: ConnectionTool[] }>("GET", "/connections"),
+  connectionPreview: (tool: string, hubUrl: string, alias: string) =>
+    request<{ tool: string; config_path: string | null; changes: string[] }>(
+      "POST", "/connections/preview", { tool, hub_url: hubUrl, alias }),
+  connectionConnect: (tool: string, hubUrl: string, hubKey: string, alias: string) =>
+    request<{ ok: boolean; config_path: string | null; backup: string | null;
+              base_url: string; model: string; note?: string }>(
+      "POST", "/connections/connect",
+      { tool, hub_url: hubUrl, hub_key: hubKey, alias }),
+  connectionDisconnect: (tool: string) =>
+    request<{ ok: boolean; removed?: boolean; note?: string }>(
+      "POST", "/connections/disconnect", { tool }),
+  engineHfSearch: (q: string, filter: string) =>
+    request<{ ok: boolean; results: HfModel[]; error?: string }>(
+      "GET", `/engine/hf/search?q=${encodeURIComponent(q)}&filter=${filter}`),
+  engineHfResolve: (link: string) =>
+    request<{ ok: boolean; result?: HfModel; error?: string }>(
+      "POST", "/engine/hf/resolve", { link }),
+  engineFamilies: () =>
+    request<{ families: string[]; note: string }>("GET", "/engine/families"),
+  engineRegisterCustom: (entry: Record<string, unknown>) =>
+    request<{ id: string; already: boolean; gated?: boolean }>(
+      "POST", "/engine/custom", entry),
+  engineDelete: (id: string) =>
+    request<{ id: string; file_removed: boolean }>("POST", "/engine/delete", { id }),
+  engineFolders: () =>
+    request<{ folders: string[]; models_dir: string }>("GET", "/engine/folders"),
+  engineAddFolder: (folder: string) =>
+    request<{ folder: string; imported: string[] }>(
+      "POST", "/engine/folders", { folder }),
+  githubUpdates: (channel: "latest" | "beta") =>
+    request<{
+      state: "up_to_date" | "update_available" | "no_releases" | "error";
+      current: string;
+      channel: string;
+      latest_version: string | null;
+      release_url: string | null;
+      download_url: string | null;
+      prerelease: boolean;
+      update_available: boolean;
+      note: string;
+      error?: string;
+    }>("GET", `/updates/github?channel=${channel}`),
+  aboutInfo: () =>
+    request<{
+      app_version: string;
+      data_dir: string;
+      engine_backend: string;
+      engine_loaded: string | null;
+    }>("GET", "/about/info"),
+  openDataDir: () =>
+    request<{ ok: boolean; data_dir: string }>("POST", "/about/open-data-dir"),
   updatesLatest: (notify = false) =>
     request<{
       version?: string | null;
@@ -375,6 +562,22 @@ export const sidecar = {
       error?: string;
     }>("GET", "/ollama/models"),
   ollamaHardware: () => request<HardwareInfo>("GET", "/ollama/hardware"),
+  machine: (refresh = false) =>
+    request<MachineInfo>("GET", `/machine${refresh ? "?refresh=1" : ""}`),
+  machineProviders: () =>
+    request<Record<string, LocalProviderStatus>>("GET", "/machine/providers"),
+  engineStatus: () => request<EngineStatus>("GET", "/engine/status"),
+  engineCatalog: () =>
+    request<{ models: EngineModel[] }>("GET", "/engine/catalog"),
+  engineDownload: (id: string) =>
+    request<{ status: string }>("POST", "/engine/download", { id }),
+  engineLoad: (id: string) =>
+    request<Record<string, unknown>>("POST", "/engine/load", { id }),
+  engineUnload: () => request<{ unloaded: string | null }>("POST", "/engine/unload"),
+  engineSaveSettings: (id: string, settings: EngineModelSettings) =>
+    request<EngineSettingsResult>("POST", "/engine/settings", { id, settings }),
+  engineResetSettings: (id: string) =>
+    request<EngineSettingsResult>("POST", "/engine/settings/reset", { id }),
   ollamaDelete: (name: string) =>
     request<{ ok: boolean; deleted: string }>(
       "DELETE",

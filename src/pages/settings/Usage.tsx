@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Page, Section } from "./common";
 import { sidecar } from "../../lib/sidecar";
 import type { UsageSummary } from "../../lib/types";
+import UsageAnalytics from "../../components/UsageAnalytics";
 
 export default function Usage() {
   const [usage, setUsage] = useState<UsageSummary | null>(null);
@@ -29,6 +30,7 @@ export default function Usage() {
       title="Usage"
       sub="Runs and tokens this month. Local models cost nothing, so this page shows runs and tokens instead of credits."
     >
+      <UsageAnalytics />
       {error && (
         <div className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">
           Could not load usage: {error}

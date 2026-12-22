@@ -102,6 +102,7 @@ class Sidecar:
         self._runs = None  # agent.RunManager, created on first use
         self._bots = None  # bots.BotsStore, created on first use
         self._routines = None  # routines.RoutinesStore, created on first use
+        self._engine = None  # engine.EngineManager, created on first use
         self._init_db()
 
     def run_manager(self):
@@ -121,6 +122,19 @@ class Sidecar:
 
             self._airllm = AirLLMProvider(self.data_dir)
         return self._airllm
+
+    def engine(self):
+        """LocalBotz Engine manager (lazy)."""
+        if self._engine is None:
+            import engine as engine_mod
+
+            self._engine = engine_mod.EngineManager(self.data_dir)
+            settings = self.get_settings()
+            self._engine.idle_unload_minutes = int(
+                settings.get("hubUnloadIdleMinutes") or 30)
+            self._engine.ram_cap_gb = float(
+                settings.get("hubMemoryLimitGb") or 0)
+        return self._engine
 
     def bots_store(self):
         """Bots store (lazy — importing bots never pulls in model
@@ -328,6 +342,23 @@ class Sidecar:
         path.write_text(value, encoding="utf-8")
         os.chmod(path, 0o600)
         return {"stored": True, "keychain": "file"}
+
+    def get_secret(self, name: str) -> str | None:
+        # Internal only (e.g. the Creator Hub app key): never exposed
+        # by any endpoint, same as provider keys.
+        name = "".join(c for c in name if c.isalnum() or c in "-_")[:64]
+        kr = self._keyring_backend()
+        if kr is not None:
+            try:
+                value = kr.get_password(SERVICE_NAME, f"secret:{name}")
+                if value:
+                    return value
+            except Exception:
+                pass
+        path = self.keychain_dir / f"secret-{name}"
+        if path.exists():
+            return path.read_text(encoding="utf-8").strip() or None
+        return None
 
     def secret_present(self, name: str) -> bool:
         name = "".join(c for c in name if c.isalnum() or c in "-_")[:64]
@@ -1020,6 +1051,147 @@ def make_handler(sidecar: Sidecar):
                 if path == "/license/clear" and self.command == "POST":
                     sidecar.clear_token()
                     return self._send(200, {"ok": True})
+                if path.startswith("/engine/"):
+                    import engine as engine_mod
+                    eng = sidecar.engine()
+                    try:
+                        if path == "/engine/status" and self.command == "GET":
+                            return self._send(200, eng.status())
+                        if path == "/engine/catalog" and self.command == "GET":
+                            return self._send(200, {"models": eng.catalog()})
+                        if path == "/engine/download" and self.command == "POST":
+                            return self._send(200, eng.start_download(
+                                str(self._body().get("id") or "")))
+                        if path == "/engine/import" and self.command == "POST":
+                            body = self._body()
+                            return self._send(200, eng.import_model(
+                                str(body.get("id") or ""),
+                                str(body.get("path") or "")))
+                        if path == "/engine/load" and self.command == "POST":
+                            return self._send(200, eng.load(
+                                str(self._body().get("id") or "")))
+                        if path == "/engine/unload" and self.command == "POST":
+                            return self._send(200, eng.unload())
+                        if path == "/engine/settings" and self.command == "GET":
+                            from urllib.parse import parse_qs, urlparse
+                            model_id = (parse_qs(urlparse(self.path).query)
+                                        .get("id") or [""])[0]
+                            return self._send(200, eng.get_settings(model_id))
+                        if path == "/engine/settings" and self.command == "POST":
+                            body = self._body()
+                            return self._send(200, eng.save_settings(
+                                str(body.get("id") or ""),
+                                body.get("settings") or {}))
+                        if path == "/engine/settings/reset" and self.command == "POST":
+                            return self._send(200, eng.reset_settings(
+                                str(self._body().get("id") or "")))
+                        if path == "/engine/hf/search" and self.command == "GET":
+                            from urllib.parse import parse_qs, urlparse
+                            import hf_models
+                            import machine as machine_mod
+                            qs = parse_qs(urlparse(self.path).query)
+                            return self._send(200, hf_models.search_hf(
+                                (qs.get("q") or [""])[0],
+                                machine_mod.detect_machine(),
+                                (qs.get("filter") or ["popular"])[0]))
+                        if path == "/engine/hf/resolve" and self.command == "POST":
+                            import hf_models
+                            import machine as machine_mod
+                            return self._send(200, hf_models.resolve_hf_link(
+                                str(self._body().get("link") or ""),
+                                machine_mod.detect_machine()))
+                        if path == "/engine/families" and self.command == "GET":
+                            import hf_models
+                            return self._send(200, {
+                                "families": hf_models.SUPPORTED_FAMILIES,
+                                "note": "GGUF families the LocalBotz Engine "
+                                        "(llama.cpp) backend can load; exact "
+                                        "support depends on the bundled build."})
+                        if path == "/engine/custom" and self.command == "POST":
+                            return self._send(200, eng.register_custom(self._body()))
+                        if path == "/engine/delete" and self.command == "POST":
+                            return self._send(200, eng.delete_model(
+                                str(self._body().get("id") or "")))
+                        if path == "/engine/folders" and self.command == "GET":
+                            return self._send(200, eng.list_folders())
+                        if path == "/engine/folders" and self.command == "POST":
+                            return self._send(200, eng.add_folder(
+                                str(self._body().get("folder") or "")))
+                        if path == "/engine/v1/models" and self.command == "GET":
+                            loaded = eng.loaded
+                            return self._send(200, {"object": "list", "data": [
+                                {"id": loaded["id"], "object": "model",
+                                 "owned_by": "localbotz-engine"}] if loaded else []})
+                        if path == "/engine/v1/chat/completions" and self.command == "POST":
+                            body = self._body()
+                            messages = body.get("messages") or []
+                            # Per-request params win over saved model
+                            # settings; hub passes these through.
+                            params = {k: body.get(k) for k in (
+                                "temperature", "top_p", "max_tokens",
+                                "max_completion_tokens", "seed")}
+                            def engine_usage(text):
+                                # Local engine reports no exact counts;
+                                # split estimate, labeled estimated.
+                                prompt_chars = sum(
+                                    len(str(m.get("content") or ""))
+                                    for m in messages if isinstance(m, dict))
+                                prompt_tokens = max(1, prompt_chars // 4) if prompt_chars else 0
+                                completion_tokens = max(1, len(text) // 4) if text else 0
+                                return {"prompt_tokens": prompt_tokens,
+                                        "completion_tokens": completion_tokens,
+                                        "total_tokens": prompt_tokens + completion_tokens,
+                                        "cached_tokens": 0, "estimated": True}
+                            def record_direct(text):
+                                # Hub-routed calls are recorded by the
+                                # hub; direct engine calls land in the
+                                # sidecar usage log instead (no doubles).
+                                if not self.headers.get("X-Creator-Hub"):
+                                    model_id = eng.loaded["id"] if eng.loaded else "localbotz-engine"
+                                    sidecar.record_usage(
+                                        f"localbotz-engine:{model_id}",
+                                        engine_usage(text)["total_tokens"],
+                                        kind="engine")
+                            if body.get("stream"):
+                                self._stream_start()
+                                def emit(text, _sent=[0]):
+                                    piece = text[_sent[0]:]
+                                    _sent[0] = len(text)
+                                    if piece:
+                                        chunk = {"choices": [{"delta": {"content": piece}}]}
+                                        self._stream_chunk(
+                                            f"data: {json.dumps(chunk)}\n\n".encode())
+                                text, tokens = eng.chat(messages, on_text=emit, params=params)
+                                record_direct(text)
+                                final = {"choices": [{"delta": {}, "finish_reason": "stop"}],
+                                         "usage": engine_usage(text)}
+                                self._stream_chunk(f"data: {json.dumps(final)}\n\n".encode())
+                                self._stream_chunk(b"data: [DONE]\n\n")
+                                self._stream_end()
+                                return None
+                            text, tokens = eng.chat(messages, params=params)
+                            record_direct(text)
+                            return self._send(200, {
+                                "id": "chatcmpl-localbotz-engine",
+                                "object": "chat.completion",
+                                "model": eng.loaded["id"] if eng.loaded else "",
+                                "choices": [{"message": {"role": "assistant",
+                                                         "content": text},
+                                             "finish_reason": "stop"}],
+                                "usage": engine_usage(text)})
+                    except engine_mod.EngineError as e:
+                        return self._send(400, {"error": str(e)})
+                    return self._send(404, {"error": f"Unknown engine route: {path}"})
+                if path == "/machine" and self.command == "GET":
+                    import machine as machine_mod
+                    return self._send(200, machine_mod.detect_machine(
+                        refresh="refresh=1" in self.path))
+                if path == "/machine/providers" and self.command == "GET":
+                    import machine as machine_mod
+                    return self._send(200, machine_mod.provider_status())
+                if path == "/hub/status" and self.command == "GET":
+                    import hub_client
+                    return self._send(200, hub_client.hub_status())
                 if path == "/secrets/set" and self.command == "POST":
                     body = self._body()
                     return self._send(200, sidecar.store_secret(
@@ -1124,6 +1296,64 @@ def make_handler(sidecar: Sidecar):
                     if parse_qs(urlparse(self.path).query).get("notify") == ["1"]:
                         maybe_notify_update_available(sidecar, result)
                     return self._send(status if status else 502, result)
+                if path.startswith("/connections"):
+                    import connections as conn_mod
+                    try:
+                        if path == "/connections" and self.command == "GET":
+                            return self._send(200, {"tools": conn_mod.detect_tools()})
+                        body = self._body() if self.command == "POST" else {}
+                        tool_id = str(body.get("tool") or "")
+                        if path == "/connections/preview" and self.command == "POST":
+                            return self._send(200, conn_mod.preview(
+                                tool_id, str(body.get("hub_url") or ""),
+                                str(body.get("alias") or "hub-quality")))
+                        if path == "/connections/connect" and self.command == "POST":
+                            # Hub key is created by the frontend via the
+                            # Hub admin API and passed here once to write
+                            # into the tool config; never stored/logged.
+                            return self._send(200, conn_mod.connect(
+                                tool_id, str(body.get("hub_url") or ""),
+                                str(body.get("hub_key") or ""),
+                                str(body.get("alias") or "hub-quality"),
+                                str(body.get("mcp_path") or "hub/mcp-server.js")))
+                        if path == "/connections/disconnect" and self.command == "POST":
+                            return self._send(200, conn_mod.disconnect(tool_id))
+                    except ValueError as e:
+                        return self._send(400, {"error": str(e)})
+                    return self._send(404, {"error": f"Unknown connections route: {path}"})
+                if path == "/updates/github" and self.command == "GET":
+                    # GitHub Releases check (Settings -> About). Reports
+                    # state + links only; never downloads/installs.
+                    from urllib.parse import parse_qs, urlparse
+                    from updates import check_github_updates
+
+                    channel = (parse_qs(urlparse(self.path).query)
+                               .get("channel") or ["latest"])[0]
+                    status, result = check_github_updates(VERSION, channel)
+                    return self._send(status, result)
+                if path == "/about/info" and self.command == "GET":
+                    eng = sidecar.engine()
+                    return self._send(200, {
+                        "app_version": VERSION,
+                        "data_dir": str(sidecar.data_dir),
+                        "engine_backend": eng.status()["backend"],
+                        "engine_loaded": (eng.loaded or {}).get("id"),
+                    })
+                if path == "/about/open-data-dir" and self.command == "POST":
+                    # Fixed path only (the app data dir) — no user input.
+                    import subprocess
+                    import sys as _sys
+                    target = str(sidecar.data_dir)
+                    try:
+                        if _sys.platform.startswith("win"):
+                            subprocess.Popen(["explorer", target])
+                        elif _sys.platform == "darwin":
+                            subprocess.Popen(["open", target])
+                        else:
+                            subprocess.Popen(["xdg-open", target])
+                    except Exception as e:
+                        return self._send(500, {"error": f"Could not open folder: {e}"})
+                    return self._send(200, {"ok": True, "data_dir": target})
                 if path == "/usage" and self.command == "GET":
                     return self._send(200, sidecar.usage_summary())
                 if path == "/dashboard/stats" and self.command == "GET":
@@ -1541,8 +1771,8 @@ def make_handler(sidecar: Sidecar):
                     text = str(body.get("message") or "").strip()
                     if not text:
                         return self._send(400, {"error": "The message is empty."})
-                    if picked.startswith("cloud:"):
-                        return self._send(400, {"error": "Cloud chat is not part of this milestone — pick a local Ollama model."})
+                    if picked.startswith(("cloud:", "hub:")):
+                        return self._send(400, {"error": "Hub/cloud models chat through agent runs (/runs) — the app routes them there."})
                     if picked.startswith("airllm:"):
                         return self._send(400, {"error": "AirLLM models chat through /airllm/chat — the app routes them there."})
                     model = picked[len("ollama:"):] if picked.startswith("ollama:") else picked
@@ -1880,8 +2110,8 @@ def make_handler(sidecar: Sidecar):
                     if not text:
                         return self._send(400, {"error": "The message is empty."})
                     picked = str(body.get("model") or "app-default").strip()
-                    if picked.startswith("cloud:"):
-                        return self._send(400, {"error": "Cloud chat is not part of this milestone yet — pick a local Ollama or AirLLM model to run the agent."})
+                    # hub:<alias> and legacy cloud:<provider> route
+                    # through Creator Hub (see sidecar/hub_client.py).
                     sid = str(body.get("session_id") or "").strip()
                     permission_mode = str(body.get("permission_mode") or "ask")
                     if sid:

@@ -5,6 +5,9 @@ export type ViewId =
   | "routines"
   | "artifacts"
   | "library"
+  | "hub"
+  | "models"
+  | "connections"
   | "settings";
 
 export interface Tab {
@@ -23,6 +26,9 @@ export const NAV_ITEMS: { id: ViewId; label: string; icon: string }[] = [
   { id: "routines", label: "Routines", icon: "⏰" },
   { id: "artifacts", label: "Artifacts", icon: "📄" },
   { id: "library", label: "Library", icon: "📚" },
+  { id: "hub", label: "Hub", icon: "🛰️" },
+  { id: "models", label: "Models", icon: "🧠" },
+  { id: "connections", label: "Connections", icon: "🔌" },
 ];
 
 export const SETTINGS_PAGES: { id: string; label: string }[] = [

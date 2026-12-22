@@ -461,11 +461,16 @@ def test_plain_answer_needs_no_tools():
     assert len(MOCK["chat_calls"]) == 1
 
 
-def test_cloud_model_refused_honestly():
+def test_cloud_model_routes_via_hub():
+    # Legacy cloud:<provider> picks now route through Creator Hub
+    # (hub-quality alias). With no hub running in this test the run
+    # starts and fails honestly in its state, naming the hub.
     status, body = call("POST", "/runs", {
         "message": "Hello", "model": "cloud:claude-sonnet"})
-    assert status == 400, body
-    assert "Cloud chat" in body["error"]
+    assert status == 200, body
+    final = wait_run(body["run_id"])
+    assert final["status"] == "error", final
+    assert "Creator Hub" in final["error"]
 
 
 def test_no_model_installed_is_honest():

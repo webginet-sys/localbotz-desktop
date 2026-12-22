@@ -31,6 +31,8 @@ use tauri_plugin_shell::process::CommandChild;
 use tauri_plugin_shell::ShellExt;
 
 const SIDECAR_DEFAULT_PORT: u16 = 18721;
+/// Creator Hub (merged provider engine, hub/server.js) port.
+const HUB_DEFAULT_PORT: u16 = 18722;
 
 #[derive(Serialize, Clone)]
 struct SidecarInfo {
@@ -65,6 +67,8 @@ impl SidecarChild {
 struct AppState {
     sidecar: Mutex<Option<SidecarChild>>,
     sidecar_info: Mutex<SidecarInfo>,
+    hub: Mutex<Option<Child>>,
+    hub_info: Mutex<SidecarInfo>,
 }
 
 #[tauri::command]
@@ -72,10 +76,88 @@ fn get_sidecar_info(state: tauri::State<'_, AppState>) -> SidecarInfo {
     state.sidecar_info.lock().unwrap().clone()
 }
 
+#[tauri::command]
+fn get_hub_info(state: tauri::State<'_, AppState>) -> SidecarInfo {
+    state.hub_info.lock().unwrap().clone()
+}
+
 fn random_token() -> String {
     let mut buf = [0u8; 32];
     getrandom::fill(&mut buf).expect("random token");
     buf.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn hub_port() -> u16 {
+    std::env::var("LOCALBOTZ_HUB_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(HUB_DEFAULT_PORT)
+}
+
+/// Find the Node runtime for the hub: LOCALBOTZ_NODE override, then
+/// the bundled runtime shipped as a Tauri resource (`node-runtime/`,
+/// fetched by the Windows build — see BUILD_EXE.md), then `node` on
+/// PATH (dev). Returns a command name/path to spawn.
+fn find_node(app: &tauri::App) -> PathBuf {
+    if let Ok(v) = std::env::var("LOCALBOTZ_NODE") {
+        if !v.trim().is_empty() {
+            return PathBuf::from(v);
+        }
+    }
+    let exe_name = if cfg!(windows) { "node.exe" } else { "node" };
+    let mut candidates: Vec<PathBuf> = vec![];
+    if let Ok(dir) = app.path().resource_dir() {
+        candidates.push(dir.join("node-runtime").join(exe_name));
+        candidates.push(dir.join("_up_/node-runtime").join(exe_name));
+        candidates.push(dir.join(exe_name));
+    }
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    {
+        candidates.push(dir.join("node-runtime").join(exe_name));
+        candidates.push(dir.join(exe_name));
+    }
+    candidates
+        .into_iter()
+        .find(|c| c.exists())
+        .unwrap_or_else(|| PathBuf::from("node"))
+}
+
+/// On Windows, keep child console windows (node.exe, sidecar) hidden.
+fn no_console_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = cmd;
+    }
+}
+
+/// Find hub/server.js: bundle resources first, then the project tree
+/// (dev). The hub is zero-dependency Node >= 18; the packaged build
+/// ships a Node runtime in `node-runtime/` resources (BUILD_EXE.md).
+fn find_hub_server(app: &tauri::App) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = vec![];
+    if let Ok(dir) = app.path().resource_dir() {
+        candidates.push(dir.join("hub/server.js"));
+        candidates.push(dir.join("_up_/hub/server.js"));
+    }
+    if let Some(dir) = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+    {
+        candidates.push(dir.join("hub/server.js"));
+        candidates.push(dir.join("../hub/server.js"));
+        candidates.push(dir.join("../../hub/server.js"));
+    }
+    candidates.push(PathBuf::from("hub/server.js"));
+    candidates.push(PathBuf::from("../hub/server.js"));
+    candidates.into_iter().find(|c| c.exists())
 }
 
 fn sidecar_port() -> u16 {
@@ -157,11 +239,20 @@ fn main() {
     let token = random_token();
     let url = format!("http://127.0.0.1:{}", port);
 
+    let hub_port_value = hub_port();
+    let hub_token = random_token();
+    let hub_url = format!("http://127.0.0.1:{}", hub_port_value);
     let state = AppState {
         sidecar: Mutex::new(None),
         sidecar_info: Mutex::new(SidecarInfo {
             url,
             token,
+            available: false,
+        }),
+        hub: Mutex::new(None),
+        hub_info: Mutex::new(SidecarInfo {
+            url: hub_url,
+            token: hub_token,
             available: false,
         }),
     };
@@ -172,7 +263,7 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
         .manage(state)
-        .invoke_handler(tauri::generate_handler![get_sidecar_info])
+        .invoke_handler(tauri::generate_handler![get_sidecar_info, get_hub_info])
         .setup(move |app| {
             // Start the sidecar before the frontend loads, so
             // get_sidecar_info already knows whether it is up.
@@ -191,9 +282,12 @@ fn main() {
 
             let mut child: Option<SidecarChild> = None;
             if let Ok(cmd) = app.shell().sidecar("localbotz_sidecar") {
+                let hub = app.state::<AppState>().hub_info.lock().unwrap().clone();
                 let mut cmd = cmd
                     .args(["--port", &port.to_string()])
-                    .env("LOCALBOTZ_SIDECAR_TOKEN", &token);
+                    .env("LOCALBOTZ_SIDECAR_TOKEN", &token)
+                    .env("LOCALBOTZ_HUB_URL", &hub.url)
+                    .env("LOCALBOTZ_HUB_TOKEN", &hub.token);
                 if let Some(dir) = &resource_dir {
                     cmd = cmd.env("LOCALBOTZ_RESOURCE_DIR", dir);
                 }
@@ -213,7 +307,11 @@ fn main() {
                         c.arg(&path).arg("--port").arg(port.to_string());
                         c
                     };
+                    no_console_window(&mut cmd);
                     cmd.env("LOCALBOTZ_SIDECAR_TOKEN", &token);
+                    let hub = app.state::<AppState>().hub_info.lock().unwrap().clone();
+                    cmd.env("LOCALBOTZ_HUB_URL", &hub.url);
+                    cmd.env("LOCALBOTZ_HUB_TOKEN", &hub.token);
                     if let Some(dir) = &resource_dir {
                         cmd.env("LOCALBOTZ_RESOURCE_DIR", dir);
                     }
@@ -237,6 +335,45 @@ fn main() {
             let state = app.state::<AppState>();
             *state.sidecar.lock().unwrap() = child;
             state.sidecar_info.lock().unwrap().available = available;
+
+            // Creator Hub sidecar (merged provider engine). Data
+            // lives under the app data dir; merged mode means the
+            // LocalBotz plan gates the hub (no second hub license).
+            let hub_info = state.hub_info.lock().unwrap().clone();
+            let mut hub_child: Option<Child> = None;
+            if let Some(server_js) = find_hub_server(app) {
+                let node = find_node(app);
+                let data_dir = app
+                    .path()
+                    .app_data_dir()
+                    .map(|d| d.join("hub"))
+                    .unwrap_or_else(|_| PathBuf::from("hub-data"));
+                let mut cmd = Command::new(&node);
+                no_console_window(&mut cmd);
+                cmd.arg(&server_js)
+                    .env("PORT", hub_port_value.to_string())
+                    .env("HOST", "127.0.0.1")
+                    .env("CREATOR_HUB_MERGED", "1")
+                    .env("CREATOR_HUB_LOCAL_TOKEN", &hub_info.token)
+                    .env("CREATOR_HUB_DATA_DIR", &data_dir);
+                match cmd.spawn() {
+                    Ok(c) => hub_child = Some(c),
+                    Err(e) => eprintln!(
+                        "LocalBotz: could not start Creator Hub with '{}' ({}): {}. Reinstall LocalBotz (bundled Node runtime missing) or set LOCALBOTZ_NODE.",
+                        node.display(),
+                        server_js.display(),
+                        e
+                    ),
+                }
+            } else {
+                eprintln!("LocalBotz: hub/server.js not found; Hub page will show it as unreachable.");
+            }
+            let hub_available = match &hub_child {
+                Some(_) => wait_for_health(hub_port_value, Duration::from_secs(10)),
+                None => false,
+            };
+            *state.hub.lock().unwrap() = hub_child;
+            state.hub_info.lock().unwrap().available = hub_available;
 
             // Deep links: localbotz://activate?code=... -> frontend event.
             let handle = app.handle().clone();
@@ -269,6 +406,10 @@ fn main() {
                 .take()
             {
                 child.kill();
+            }
+            if let Some(mut hub) = app_handle.state::<AppState>().hub.lock().unwrap().take() {
+                let _ = hub.kill();
+                let _ = hub.wait();
             }
         }
     });

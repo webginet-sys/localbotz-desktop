@@ -7,6 +7,10 @@ import Bots from "./pages/Bots";
 import Routines from "./pages/Routines";
 import Artifacts from "./pages/Artifacts";
 import Library from "./pages/Library";
+import Hub from "./pages/Hub";
+import Models from "./pages/Models";
+import Connections from "./pages/Connections";
+import { hub } from "./lib/hub";
 import Settings from "./pages/settings/Settings";
 import { SETTINGS_PAGES, type Tab, type ViewId } from "./lib/nav";
 import { activate, heartbeat, loadLicenseState } from "./lib/license";
@@ -98,6 +102,12 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  // Merged licensing: tell Creator Hub which LocalBotz plan is
+  // active so hub limits follow the plan (no second hub license).
+  useEffect(() => {
+    if (license.claims?.plan) void hub.pushPlan(license.claims.plan);
+  }, [license.claims?.plan]);
 
   // Heartbeat: once on start when activated, then every 24h.
   useEffect(() => {
@@ -302,6 +312,24 @@ export default function App() {
           )}
           {activeTab.view === "library" && (
             <Library license={license} readOnly={readOnly} />
+          )}
+          {activeTab.view === "hub" && (
+            <Hub
+              license={license}
+              readOnly={readOnly}
+              onOpenSessions={() => openView("sessions")}
+              onOpenSettings={openSettings}
+            />
+          )}
+          {activeTab.view === "models" && (
+            <Models
+              readOnly={readOnly}
+              onOpenHub={() => openView("hub")}
+              onOpenSettings={openSettings}
+            />
+          )}
+          {activeTab.view === "connections" && (
+            <Connections readOnly={readOnly} />
           )}
           {activeTab.view === "settings" && (
             <Settings

@@ -32,6 +32,8 @@ export interface AppSettings {
   reduceMotion: boolean;
   language: string;
   launchAtLogin: boolean;
+  autoUpdateCheck: boolean;
+  releaseChannel: "latest" | "beta";
   linkPreviews: boolean;
   lastUsedFolder: string;
   defaultPermission: "ask" | "edit" | "full";
@@ -47,6 +49,8 @@ export interface AppSettings {
   otherProviderUrl: string;
   routerFastModel: string;
   routerStrongModel: string;
+  hubMemoryLimitGb: number;
+  hubUnloadIdleMinutes: number;
   browserEnabled: boolean;
   browserChoice: "builtin" | "chrome";
   browserHomePage: string;
@@ -71,6 +75,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reduceMotion: false,
   language: "en",
   launchAtLogin: false,
+  autoUpdateCheck: true,
+  releaseChannel: "latest",
   linkPreviews: true,
   lastUsedFolder: "",
   defaultPermission: "ask",
@@ -93,6 +99,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   otherProviderUrl: "",
   routerFastModel: "",
   routerStrongModel: "",
+  hubMemoryLimitGb: 0,
+  hubUnloadIdleMinutes: 30,
   browserEnabled: true,
   browserChoice: "builtin",
   browserHomePage: "",

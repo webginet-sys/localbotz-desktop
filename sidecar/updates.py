@@ -164,3 +164,130 @@ def maybe_notify_update_available(sidecar, result: dict) -> None:
         )
     except Exception:
         return
+
+
+# ---------- GitHub Releases check (Settings -> About) ----------
+# Public releases of the desktop repo. This only *reports* state and
+# links to the release page — it never downloads or installs, and an
+# unreachable GitHub is an honest error state, never "up to date".
+GITHUB_REPO = "webginet-sys/localbotz-desktop"
+NOTE_GITHUB_UNREACHABLE = (
+    "Couldn't check for updates — GitHub could not be reached. "
+    "You may be offline; your current version keeps working."
+)
+NOTE_NO_RELEASES = "No releases published yet for this channel."
+
+
+def compare_versions(a, b) -> int:
+    """-1/0/1 for dotted versions; a leading 'v' and suffixes like
+    '-beta.1' are handled (release > prerelease of same core)."""
+    def parse(v):
+        text = str(v or "").strip().lstrip("vV")
+        core, _, suffix = text.partition("-")
+        nums = []
+        for chunk in core.split("."):
+            match = re.match(r"(\d+)", chunk)
+            if not match:
+                return None
+            nums.append(int(match.group(1)))
+        while len(nums) < 3:
+            nums.append(0)
+        return tuple(nums), suffix
+    pa, pb = parse(a), parse(b)
+    if pa is None or pb is None:
+        return 0
+    if pa[0] != pb[0]:
+        return 1 if pa[0] > pb[0] else -1
+    if pa[1] == pb[1]:
+        return 0
+    if not pa[1]:
+        return 1  # 2.1.0 > 2.1.0-beta.1
+    if not pb[1]:
+        return -1
+    return 1 if pa[1] > pb[1] else -1
+
+
+def pick_release(releases, channel: str = "latest"):
+    """Newest usable release for the channel, or None.
+    Latest = stable only; Beta = prereleases included. Drafts never."""
+    usable = []
+    for rel in releases or []:
+        if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        tag = rel.get("tag_name") or rel.get("name")
+        if not tag:
+            continue
+        if channel != "beta" and rel.get("prerelease"):
+            continue
+        usable.append(rel)
+    if not usable:
+        return None
+    return max(usable, key=lambda r: (
+        _parse_version(str(r.get("tag_name") or "").lstrip("vV").split("-")[0]),
+        0 if r.get("prerelease") else 1,
+        str(r.get("published_at") or ""),
+    ))
+
+
+def github_update_state(current_version: str, releases,
+                        channel: str = "latest") -> dict:
+    """Pure state logic over a GitHub releases payload (mockable)."""
+    base = {"state": "error", "current": current_version, "channel": channel,
+            "latest_version": None, "release_url": None,
+            "download_url": None, "prerelease": False,
+            "update_available": False, "note": ""}
+    rel = pick_release(releases, channel)
+    if rel is None:
+        base.update({"state": "no_releases", "note": NOTE_NO_RELEASES})
+        return base
+    latest = str(rel.get("tag_name") or "").lstrip("vV")
+    assets = rel.get("assets") or []
+    download = None
+    for asset in assets:
+        name = str(asset.get("name") or "").lower()
+        if name.endswith((".exe", ".msi", ".dmg", ".appimage", ".zip")):
+            download = asset.get("browser_download_url")
+            break
+    available = compare_versions(latest, current_version) > 0
+    base.update({
+        "state": "update_available" if available else "up_to_date",
+        "latest_version": latest,
+        "release_url": rel.get("html_url"),
+        "download_url": download or rel.get("html_url"),
+        "prerelease": bool(rel.get("prerelease")),
+        "update_available": available,
+        "note": (f"Version {latest} is available (you have "
+                 f"{current_version})." if available else
+                 f"You are on the latest version ({current_version})."),
+    })
+    return base
+
+
+def check_github_updates(current_version: str, channel: str = "latest",
+                         fetcher=None):
+    """(http_status, state). fetcher(url) -> (status, parsed_json)
+    is injectable for tests; default hits the GitHub API."""
+    channel = "beta" if channel == "beta" else "latest"
+    url = (os.environ.get("LOCALBOTZ_GITHUB_RELEASES_URL")
+           or f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=20")
+    try:
+        if fetcher is not None:
+            status, payload = fetcher(url)
+        else:
+            req = urllib.request.Request(url, headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": "LocalBotz-Desktop",
+            })
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                status, payload = resp.status, json.loads(resp.read() or b"[]")
+    except Exception:
+        state = github_update_state(current_version, [], channel)
+        state.update({"state": "error", "note": NOTE_GITHUB_UNREACHABLE,
+                      "error": NOTE_GITHUB_UNREACHABLE})
+        return 502, state
+    if status != 200 or not isinstance(payload, list):
+        state = github_update_state(current_version, [], channel)
+        state.update({"state": "error", "note": NOTE_GITHUB_UNREACHABLE,
+                      "error": f"GitHub answered HTTP {status}."})
+        return 502, state
+    return 200, github_update_state(current_version, payload, channel)

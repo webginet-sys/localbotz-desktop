@@ -16,3 +16,8 @@ tsconfig.tsbuildinfo
 tests/__pycache__/
 sidecar/build/
 sidecar/dist/
+
+# Windows build artefacts (fetched/built by CI or scripts/, see BUILD_EXE.md)
+node-runtime/
+src-tauri/binaries/*.exe
+hub/data/
