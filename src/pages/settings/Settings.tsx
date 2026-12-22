@@ -9,7 +9,9 @@ import Notifications from "./Notifications";
 import Memory from "./Memory";
 import Usage from "./Usage";
 import Account from "./Account";
+import Profile from "./Profile";
 import Models from "./Models";
+import ServiceModel from "./ServiceModel";
 import Environment from "./Environment";
 import Browser from "./Browser";
 import Devices from "./Devices";
@@ -20,6 +22,8 @@ import Permissions from "./Permissions";
 import DataControls from "./DataControls";
 import BrowserPermissions from "./BrowserPermissions";
 import PrivacyMasking from "./PrivacyMasking";
+import Labels from "./Labels";
+import Workspaces from "../Workspaces";
 
 /** Settings shell: left nav (General / Chat / Storage / Network /
  * Usage / About first, then the rest of LocalBotz settings),
@@ -66,8 +70,12 @@ export default function Settings({
         {page === "notifications" && <Notifications />}
         {page === "memory" && <Memory />}
         {page === "usage" && <Usage />}
+        {page === "profile" && <Profile readOnly={readOnly} />}
+        {page === "labels" && <Labels readOnly={readOnly} />}
+        {page === "workspaces" && <Workspaces readOnly={readOnly} />}
         {page === "account" && <Account license={license} onLicenseChange={onLicenseChange} />}
         {page === "models" && <Models />}
+        {page === "service-model" && <ServiceModel />}
         {page === "environment" && <Environment />}
         {page === "browser" && <Browser />}
         {page === "browser-permissions" && (

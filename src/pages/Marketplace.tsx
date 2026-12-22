@@ -3,6 +3,7 @@ import {
   marketplace, type CatalogEntry, type CreatorProfile,
   type InstalledEntry, type MarketplaceKind, type PublishResult,
 } from "../lib/marketplace";
+import ImportSkillDialog from "../components/ImportSkillDialog";
 
 /** Marketplace — Agents / MCP Servers / Skills from the
  * localbotz-skills registry plus labelled built-in samples.
@@ -40,6 +41,7 @@ export default function Marketplace(
     tags: ["helper"], stability: "beta",
   }, null, 2));
   const [published, setPublished] = useState<PublishResult | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     const catalog = await marketplace.catalog(
@@ -89,13 +91,25 @@ export default function Marketplace(
         registry. Every install is validated (manifest, checksum,
         safety scan) and scripts never auto-run.
       </p>
-      <div className="mt-4 flex flex-wrap gap-1">
+      <div className="mt-4 flex flex-wrap items-center gap-1">
         {TABS.map((t) => (
           <button key={t.id}
             className={kind === t.id ? "btn-primary" : "btn-ghost"}
             onClick={() => setKind(t.id)}>{t.label}</button>
         ))}
+        <button className="btn-ghost ml-auto" disabled={readOnly}
+          onClick={() => setImportOpen(true)}>
+          ⬇ Import skill
+        </button>
       </div>
+      {importOpen && (
+        <ImportSkillDialog readOnly={readOnly}
+          onClose={() => setImportOpen(false)}
+          onInstalled={(names) => {
+            setNotice(`Imported ${names.join(", ")}.`);
+            void refresh().catch(() => undefined);
+          }} />
+      )}
       {notice && <div className="card mt-4 border-emerald-300">
         {notice}</div>}
       {error && <div className="card mt-4 border-red-300">

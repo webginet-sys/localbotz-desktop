@@ -4,6 +4,8 @@ import {
   OfficeHeader, State, Notice, Field, fmtDate, errText, dayKey, todayKey,
   isOverdue, PRIORITIES, PriorityPill,
 } from "./shared";
+import { LabelBar, LabelChips, useLabels }
+  from "../../components/Labels";
 
 /** Tasks — everything to do, with quick filters. "Mine" matches the
  * name you type once (kept on this PC). Webginet Team original. */
@@ -35,6 +37,8 @@ export default function Tasks({ readOnly }: { readOnly: boolean }) {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState(EMPTY);
+  const taskLabels = useLabels("task", "task");
+  const [checkedTasks, setCheckedTasks] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -60,8 +64,9 @@ export default function Tasks({ readOnly }: { readOnly: boolean }) {
         }
         return true;
       })
+      .filter((t) => taskLabels.matches(t.id))
       .sort((a, b) => (dayKey(a.due_date) || "9999").localeCompare(dayKey(b.due_date) || "9999"));
-  }, [tasks, filter, myName]);
+  }, [tasks, filter, myName, taskLabels]);
 
   function startEdit(t: Task) {
     setEditingId(t.id); setShowForm(true);
@@ -131,6 +136,16 @@ export default function Tasks({ readOnly }: { readOnly: boolean }) {
             }} />
         </label>
       </div>
+      <LabelBar kind="task" entityType="task"
+        labels={taskLabels.labels}
+        filterId={taskLabels.filterId}
+        onFilter={taskLabels.setFilterId}
+        selectedIds={checkedTasks} readOnly={readOnly}
+        noun="tasks"
+        onChanged={(msg) => {
+          setNotice(msg);
+          void taskLabels.reloadLabels();
+        }} />
       {filter === "mine" && !myName.trim() && (
         <p className="text-sm" style={{ color: "var(--muted)" }}>
           Type your name above so LocalBotz knows which tasks are yours.
@@ -205,6 +220,13 @@ export default function Tasks({ readOnly }: { readOnly: boolean }) {
       <section className="space-y-2">
         {visible.map((t) => (
           <article key={t.id} className="card flex flex-wrap items-start gap-3 !py-3">
+            <input type="checkbox" className="mt-1"
+              checked={checkedTasks.includes(t.id)}
+              aria-label={`Select “${t.title}” for bulk labelling`}
+              onChange={(e) => setCheckedTasks((prev) =>
+                e.target.checked
+                  ? [...new Set([...prev, t.id])]
+                  : prev.filter((id) => id !== t.id))} />
             <input type="checkbox" className="mt-1" checked={t.status === "done"}
               disabled={readOnly || busy === t.id}
               aria-label={`Mark “${t.title}” done`}
@@ -217,6 +239,8 @@ export default function Tasks({ readOnly }: { readOnly: boolean }) {
                 {t.title}
               </p>
               {t.description && <p className="text-sm" style={{ color: "var(--muted)" }}>{t.description}</p>}
+              <LabelChips labels={
+                taskLabels.assignments[t.id] ?? []} />
               <p className="text-xs" style={{ color: "var(--muted)" }}>
                 {t.assignee ? `${t.assignee} · ` : ""}
                 {t.due_date ? `Due ${fmtDate(t.due_date)}` : "No due date"}

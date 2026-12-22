@@ -9,6 +9,11 @@ import {
 } from "../lib/fleet";
 import { employeesApi } from "../lib/employees";
 import { getSidecarInfo } from "../lib/sidecar";
+import { LabelBar, LabelChips, useLabels }
+  from "../components/Labels";
+import { labelsApi, type LabelEntityType } from "../lib/labels";
+import CreateAgentDialog from "../components/CreateAgentDialog";
+import type { LicenseState } from "../lib/types";
 
 type Tab = "fleet" | "automations" | "ide" | "orchestrate"
   | "review" | "anywhere";
@@ -91,8 +96,10 @@ function DictateButton(
 }
 
 export default function Fleet(
-  { readOnly }: { readOnly?: boolean }) {
+  { readOnly, license }:
+  { readOnly?: boolean; license?: LicenseState }) {
   const [tab, setTab] = useState<Tab>("fleet");
+  const [createOpen, setCreateOpen] = useState(false);
   const [data, setData] = useState<FleetOverview | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -381,8 +388,45 @@ export default function Fleet(
           + "included in the transcript.";
     });
 
-  const agents = data?.agents ?? [];
-  const agentOptions = agents.map((a) => a.id);
+  const employeeLabels = useLabels("agent", "employee");
+  const botLabels = useLabels("agent", "bot");
+  const [checkedFleet, setCheckedFleet] = useState<string[]>([]);
+  const fleetLabelId = employeeLabels.filterId;
+  const setFleetLabelId = (id: string) => {
+    employeeLabels.setFilterId(id);
+    botLabels.setFilterId(id);
+  };
+  const fleetAssignments = (agent: { kind: string; id: string }) =>
+    (agent.kind === "employee"
+      ? employeeLabels.assignments[agent.id]
+      : botLabels.assignments[agent.id]) ?? [];
+  const fleetMatches = (agent: { kind: string; id: string }) =>
+    !fleetLabelId
+    || fleetAssignments(agent).some((l) => l.id === fleetLabelId);
+  const bulkFleetLabels = async (labelId: string,
+    keys: string[], remove: boolean) => {
+    let changed = 0;
+    for (const kind of ["employee", "bot"] as LabelEntityType[]) {
+      const ids = keys.filter((k) => k.startsWith(`${kind}:`))
+        .map((k) => k.slice(kind.length + 1));
+      if (!ids.length) continue;
+      if (remove) {
+        changed += (await labelsApi.bulkUnassign(
+          labelId, kind, ids)).removed;
+      } else {
+        changed += (await labelsApi.bulkAssign(
+          labelId, kind, ids)).added;
+      }
+    }
+    await Promise.all([employeeLabels.reloadLabels(),
+      botLabels.reloadLabels()]);
+    return remove
+      ? `Removed the label from ${changed} agents.`
+      : `Labelled ${changed} agents.`;
+  };
+  const allAgents = data?.agents ?? [];
+  const agents = allAgents.filter(fleetMatches);
+  const agentOptions = allAgents.map((a) => a.id);
 
   return (
     <div>
@@ -406,7 +450,29 @@ export default function Fleet(
         </button>
         <button className="btn-ghost" disabled={busy}
           onClick={() => void refresh()}>Refresh</button>
+        <button className="btn-primary" disabled={readOnly}
+          onClick={() => setCreateOpen(true)}>
+          + Add agent
+        </button>
       </div>
+      {createOpen && (
+        <CreateAgentDialog
+          plan={license?.claims?.plan ?? "free"}
+          licenseStatus={license?.status}
+          readOnly={readOnly}
+          onClose={() => setCreateOpen(false)}
+          onCreated={(employee) => {
+            setNotice(
+              `Created ${employee.name} (@${employee.handle}) — ` +
+              `device: ${employee.device?.kind ?? "auto"}.`);
+            void refresh();
+          }}
+          onOpenFleet={() => {
+            setCreateOpen(false);
+            setTab("anywhere");
+          }}
+        />
+      )}
       {readOnly && (
         <div className="card mt-4 border-amber-300">
           Read-only mode: you can look, but runs and changes are
@@ -493,12 +559,35 @@ export default function Fleet(
           )}
 
           <h2 className="mt-5 font-semibold">Bots &amp; employees</h2>
+          <div className="mt-2">
+            <LabelBar kind="agent" entityType="employee"
+              labels={employeeLabels.labels}
+              filterId={fleetLabelId} onFilter={setFleetLabelId}
+              selectedIds={checkedFleet} readOnly={readOnly}
+              noun="agents" onBulk={bulkFleetLabels}
+              onChanged={setNotice} />
+          </div>
           <div className="mt-3 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             {agents.map((agent) => (
               <div key={`${agent.kind}-${agent.id}`} className="card">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold">{agent.name}</span>
+                  <span className="flex items-center gap-2">
+                    <input type="checkbox"
+                      checked={checkedFleet.includes(
+                        `${agent.kind}:${agent.id}`)}
+                      aria-label={`Select ${agent.name} for bulk labelling`}
+                      onChange={(ev) => setCheckedFleet((prev) =>
+                        ev.target.checked
+                          ? [...new Set([...prev,
+                            `${agent.kind}:${agent.id}`])]
+                          : prev.filter((k) =>
+                            k !== `${agent.kind}:${agent.id}`))} />
+                    <span className="font-semibold">{agent.name}</span>
+                  </span>
                   <Badge status={agent.status} />
+                </div>
+                <div className="mt-1">
+                  <LabelChips labels={fleetAssignments(agent)} />
                 </div>
                 <div className="mt-1 text-sm opacity-80">
                   {agent.kind} · {agent.role}
@@ -519,8 +608,11 @@ export default function Fleet(
             ))}
             {agents.length === 0 && (
               <div className="card opacity-80">
-                No agents yet. Create an AI employee or a bot and it
-                will show up here with its status and model.</div>
+                {fleetLabelId
+                  ? "No agents carry this label yet."
+                  : "No agents yet. Create an AI employee or a bot "
+                    + "and it will show up here with its status "
+                    + "and model."}</div>
             )}
           </div>
 
@@ -919,7 +1011,7 @@ export default function Fleet(
                       <select className="input" value={chatAgent}
                         onChange={(e) => setChatAgent(e.target.value)}>
                         <option value="">Pick an employee…</option>
-                        {agents.filter((a) => a.kind === "employee")
+                        {allAgents.filter((a) => a.kind === "employee")
                           .map((a) => (
                             <option key={a.id} value={a.id}>
                               {a.name} ({a.model})</option>))}

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import Markdown from "../components/Markdown";
+import ImportSkillDialog from "../components/ImportSkillDialog";
 import {
   skillsManager,
   type InstalledSkill, type RegistryEntry, type SkillsSettings,
@@ -26,6 +27,7 @@ export default function Skills({ readOnly }: { readOnly: boolean }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [importOpen, setImportOpen] = useState(false);
 
   const refreshInstalled = useCallback(async () => {
     const r = await skillsManager.installed();
@@ -200,7 +202,13 @@ export default function Skills({ readOnly }: { readOnly: boolean }) {
 
   return (
     <div className="mx-auto max-w-6xl px-6 py-8">
-      <h1 className="page-title">🧩 Skills</h1>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h1 className="page-title">🧩 Skills</h1>
+        <button className="btn-primary" disabled={readOnly}
+          onClick={() => setImportOpen(true)}>
+          ⬇ Import skill
+        </button>
+      </div>
       <p className="page-sub">
         Skills and design tools from the LocalBotz registry — install
         into your skills folder, enable for agents, update when new
@@ -270,9 +278,25 @@ export default function Skills({ readOnly }: { readOnly: boolean }) {
             Installed skills ({installedSkills.length})
           </h2>
           {installedSkills.length === 0 ? (
-            <p className="mt-2 text-sm text-gray-500">
-              No skills installed yet — install from the registry below.
-            </p>
+            <div className="mt-2 text-center">
+              <p className="text-sm text-gray-500">No skills yet</p>
+              <p className="mt-1 text-sm text-gray-400">
+                Find skills in the Marketplace, or import one from
+                GitHub, a link or a file.
+              </p>
+              <div className="mt-3 flex flex-wrap justify-center gap-2">
+                <button className="btn-ghost"
+                  onClick={() => window.dispatchEvent(
+                    new CustomEvent("localbotz-open-view",
+                      { detail: "marketplace" }))}>
+                  🛍️ Marketplace
+                </button>
+                <button className="btn-primary" disabled={readOnly}
+                  onClick={() => setImportOpen(true)}>
+                  ⬇ Import skill
+                </button>
+              </div>
+            </div>
           ) : (
             <ul className="mt-3 grid gap-3">
               {installedSkills.map(installedCard)}
@@ -314,6 +338,15 @@ export default function Skills({ readOnly }: { readOnly: boolean }) {
             </ul>
           )}
         </>
+      )}
+
+      {importOpen && (
+        <ImportSkillDialog readOnly={readOnly}
+          onClose={() => setImportOpen(false)}
+          onInstalled={(names) => {
+            setNotice(`Imported ${names.join(", ")}.`);
+            void refreshInstalled().catch(() => undefined);
+          }} />
       )}
 
       {scriptOutput && (

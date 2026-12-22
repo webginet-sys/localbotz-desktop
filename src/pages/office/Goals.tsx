@@ -4,6 +4,8 @@ import Markdown from "../../components/Markdown";
 import {
   OfficeHeader, State, Notice, Field, ProgressBar, fmtDate, errText, isOverdue,
 } from "./shared";
+import { LabelBar, LabelChips, useLabels }
+  from "../../components/Labels";
 
 /** Goals — track what the team is working towards. The checkbox marks
  * a goal as tracked on the Office dashboard. Webginet Team original. */
@@ -26,6 +28,8 @@ export default function Goals({ readOnly }: { readOnly: boolean }) {
   const [milestoneTitle, setMilestoneTitle] = useState("");
   const [plan, setPlan] = useState("");
   const [planMilestones, setPlanMilestones] = useState<string[]>([]);
+  const goalLabels = useLabels("task", "goal");
+  const [checkedGoals, setCheckedGoals] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -41,7 +45,9 @@ export default function Goals({ readOnly }: { readOnly: boolean }) {
 
   useEffect(() => { void refresh(); }, [refresh]);
 
-  const visible = goals.filter((g) => showArchived || g.status !== "archived");
+  const visible = goals.filter((g) =>
+    (showArchived || g.status !== "archived")
+    && goalLabels.matches(g.id));
   const selected = goals.find((g) => g.id === selectedId) ?? null;
 
   async function run(key: string, fn: () => Promise<unknown>, ok: string) {
@@ -147,6 +153,16 @@ export default function Goals({ readOnly }: { readOnly: boolean }) {
         </section>
       )}
 
+      <LabelBar kind="task" entityType="goal"
+        labels={goalLabels.labels}
+        filterId={goalLabels.filterId}
+        onFilter={goalLabels.setFilterId}
+        selectedIds={checkedGoals} readOnly={readOnly}
+        noun="goals"
+        onChanged={(msg) => {
+          setNotice(msg);
+          void goalLabels.reloadLabels();
+        }} />
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={showArchived}
           onChange={(e) => setShowArchived(e.target.checked)} />
@@ -163,6 +179,13 @@ export default function Goals({ readOnly }: { readOnly: boolean }) {
             <article key={g.id} className="card space-y-2"
               style={selectedId === g.id ? { outline: "2px solid var(--accent)" } : undefined}>
               <div className="flex items-start gap-3">
+                <input type="checkbox" className="mt-1"
+                  checked={checkedGoals.includes(g.id)}
+                  aria-label={`Select “${g.title}” for bulk labelling`}
+                  onChange={(e) => setCheckedGoals((prev) =>
+                    e.target.checked
+                      ? [...new Set([...prev, g.id])]
+                      : prev.filter((id) => id !== g.id))} />
                 <input type="checkbox" className="mt-1" checked={g.tracking}
                   disabled={readOnly || busy === `track-${g.id}`}
                   aria-label={`Track “${g.title}” on the dashboard`}
@@ -183,6 +206,8 @@ export default function Goals({ readOnly }: { readOnly: boolean }) {
                   {g.status}
                 </span>
               </div>
+              <LabelChips labels={
+                goalLabels.assignments[g.id] ?? []} />
               <ProgressBar value={g.progress} />
               <p className="text-xs" style={{ color: "var(--muted)" }}>
                 {g.category}

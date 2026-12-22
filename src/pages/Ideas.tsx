@@ -4,6 +4,7 @@ import {
   originLabel,
   type Idea,
 } from "../lib/feedIdeas";
+import { profileApi } from "../lib/profile";
 
 /** Ideas — small, useful next steps for your work. Brainstorm with a
  * prompt, quick-add your own, then Run one, Save it for later, ask for
@@ -126,6 +127,8 @@ export default function Ideas({ readOnly }: { readOnly: boolean }) {
   const [prompt, setPrompt] = useState("");
   const [quickTitle, setQuickTitle] = useState("");
   const [quickCategory, setQuickCategory] = useState("");
+  // Interest categories from Settings > Profile, shown first.
+  const [preferred, setPreferred] = useState<string[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -143,17 +146,27 @@ export default function Ideas({ readOnly }: { readOnly: boolean }) {
 
   useEffect(() => {
     void refresh();
+    profileApi
+      .personalisation()
+      .then((r) => setPreferred(r.personalisation.ideas_categories))
+      .catch(() => setPreferred([]));
   }, [refresh]);
 
   const categories = useMemo(
     () => ["All", ...new Set(ideas.map((i) => i.category).filter(Boolean))],
     [ideas],
   );
-  const visible = ideas.filter(
-    (i) =>
-      (category === "All" || i.category === category) &&
-      (!savedOnly || i.saved),
-  );
+  const visible = ideas
+    .filter(
+      (i) =>
+        (category === "All" || i.category === category) &&
+        (!savedOnly || i.saved),
+    )
+    .sort(
+      (a, b) =>
+        Number(preferred.includes(b.category)) -
+        Number(preferred.includes(a.category)),
+    );
 
   const brainstorm = async () => {
     setBusy("generate");

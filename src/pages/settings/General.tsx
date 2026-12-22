@@ -88,6 +88,35 @@ export default function General() {
       {error && <p className="text-sm text-red-700">{error}</p>}
 
       <div className="card">
+        <CardRow
+          label="Your name"
+          hint="Used in the Home greeting, e.g. “Good afternoon, David.”"
+          control={
+            <input
+              className="input !w-56"
+              placeholder="David"
+              value={settings.profileName}
+              aria-label="Your name"
+              onChange={(e) => void update({ profileName: e.target.value })}
+            />
+          }
+        />
+        <div className="border-t border-gray-100 dark:border-slate-800">
+          <CardRow
+            label="Simple menu"
+            hint="Home, Tasks and goals, Library, Marketplace and your Agents. More shows every page."
+            control={
+              <Toggle
+                checked={settings.railSimple}
+                onChange={(v) => void update({ railSimple: v })}
+                label="Simple menu"
+              />
+            }
+          />
+        </div>
+      </div>
+
+      <div className="card">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-base font-bold">Your machine</h2>

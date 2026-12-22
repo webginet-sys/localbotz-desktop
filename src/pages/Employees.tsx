@@ -3,6 +3,12 @@ import {
   downloadBase64, employeesApi,
   type AgentKey, type Employee, type EmployeeTask,
 } from "../lib/employees";
+import { LabelBar, LabelChips, useLabels }
+  from "../components/Labels";
+import CreateAgentDialog from "../components/CreateAgentDialog";
+import ImportSkillDialog from "../components/ImportSkillDialog";
+import { deviceRouteLabel } from "../lib/createAgent";
+import type { LicenseState } from "../lib/types";
 
 type Tab = "team" | "tasks" | "studio" | "setup";
 const TABS: { id: Tab; label: string }[] = [
@@ -17,8 +23,11 @@ const TASK_TYPES = ["general", "video", "image", "writing",
   "code", "research", "marketing", "sales", "design", "ops"];
 
 export default function Employees(
-  { readOnly }: { readOnly?: boolean }) {
+  { readOnly, license }:
+  { readOnly?: boolean; license?: LicenseState }) {
   const [tab, setTab] = useState<Tab>("team");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [team, setTeam] = useState<Employee[]>([]);
   const [tasks, setTasks] = useState<EmployeeTask[]>([]);
   const [paused, setPaused] = useState(false);
@@ -104,6 +113,14 @@ export default function Employees(
   };
 
   const employee = team.find((e) => e.handle === selected);
+  const agentLabels = useLabels("agent", "employee");
+  const [checkedAgents, setCheckedAgents] = useState<string[]>([]);
+  const visibleTeam = team.filter(
+    (e) => agentLabels.matches(e.handle));
+  const toggleChecked = (handle: string, on: boolean) =>
+    setCheckedAgents((prev) => on
+      ? [...new Set([...prev, handle])]
+      : prev.filter((h) => h !== handle));
 
   return (
     <div>
@@ -134,7 +151,45 @@ export default function Employees(
       {tab === "team" && (
         <div className="mt-4 grid gap-4 lg:grid-cols-2">
           <div className="card">
-            <h2 className="font-semibold">Create employee</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-semibold">Create employee</h2>
+              <span className="flex flex-wrap gap-1">
+                <button className="btn-ghost" disabled={readOnly}
+                  onClick={() => setImportOpen(true)}>
+                  ⬇ Import skill
+                </button>
+                <button className="btn-primary" disabled={readOnly}
+                  onClick={() => setCreateOpen(true)}>
+                  + Add agent
+                </button>
+              </span>
+            </div>
+            {importOpen && (
+              <ImportSkillDialog readOnly={readOnly}
+                onClose={() => setImportOpen(false)}
+                onInstalled={(names) => setNotice(
+                  `Imported skill(s) ${names.join(", ")} — ` +
+                  "enable them for employees on the Skills page.")} />
+            )}
+            {createOpen && (
+              <CreateAgentDialog
+                plan={license?.claims?.plan ?? "free"}
+                licenseStatus={license?.status}
+                readOnly={readOnly}
+                onClose={() => setCreateOpen(false)}
+                onCreated={(employee) => {
+                  setNotice(
+                    `Created ${employee.avatar?.emoji ?? ""} ` +
+                    `${employee.name} (@${employee.handle}) on ` +
+                    `${deviceRouteLabel({
+                      kind: employee.device?.kind === "local"
+                        ? "auto"
+                        : employee.device?.kind ?? "auto",
+                    })}.`);
+                  void refresh();
+                }}
+              />
+            )}
             <div className="mt-3 grid gap-2">
               <input className="input" placeholder="@handle (e.g. maya)"
                 value={form.handle}
@@ -188,22 +243,61 @@ export default function Employees(
               ))}
             </div>
             <h3 className="mt-5 font-semibold">Your team
-              ({team.length})</h3>
+              ({visibleTeam.length} of {team.length})</h3>
+            <div className="mt-2">
+              <LabelBar kind="agent" entityType="employee"
+                labels={agentLabels.labels}
+                filterId={agentLabels.filterId}
+                onFilter={agentLabels.setFilterId}
+                selectedIds={checkedAgents} readOnly={readOnly}
+                noun="employees"
+                onChanged={(msg) => {
+                  setNotice(msg);
+                  void agentLabels.reloadLabels();
+                }} />
+            </div>
             <div className="mt-2 grid gap-2">
-              {team.map((e) => (
-                <button key={e.handle}
-                  className="btn-ghost text-left"
-                  onClick={() => void openEmployee(e.handle)}>
-                  <b>@{e.handle}</b> {e.name} — {e.role}
-                  <span className="opacity-70">
-                    {" "}· {e.department} · {e.model} ·{" "}
-                    {e.tasks_open ?? 0} open /{" "}
-                    {e.tasks_total ?? 0} tasks</span>
-                </button>
+              {visibleTeam.map((e) => (
+                <div key={e.handle}
+                  className="flex items-start gap-2">
+                  <input type="checkbox" className="mt-3"
+                    checked={checkedAgents.includes(e.handle)}
+                    aria-label={`Select @${e.handle} for bulk labelling`}
+                    onChange={(ev) =>
+                      toggleChecked(e.handle, ev.target.checked)} />
+                  <button className="btn-ghost flex-1 text-left"
+                    onClick={() => void openEmployee(e.handle)}>
+                    <b>{e.avatar?.emoji ?? ""} @{e.handle}</b>{" "}
+                    {e.name} — {e.role}
+                    <span className="opacity-70">
+                      {" "}· {e.department} · {e.model} ·{" "}
+                      {e.tasks_open ?? 0} open /{" "}
+                      {e.tasks_total ?? 0} tasks</span>
+                    <span className="block text-xs opacity-70">
+                      Device: {deviceRouteLabel({
+                        kind: e.device?.kind === "local"
+                          ? "auto" : e.device?.kind ?? "auto",
+                      })}
+                      {e.device?.status
+                        ? ` · ${e.device.status}` : ""}
+                      {e.device?.workspace
+                        ? ` · ${e.device.workspace}` : ""}
+                    </span>
+                    <span className="mt-1 block">
+                      <LabelChips labels={
+                        agentLabels.assignments[e.handle] ?? []} />
+                    </span>
+                  </button>
+                </div>
               ))}
               {team.length === 0 && <p className="opacity-70">
                 No employees yet — create one or use a template.
               </p>}
+              {team.length > 0 && visibleTeam.length === 0 && (
+                <p className="opacity-70">
+                  No employees carry this label yet.
+                </p>
+              )}
             </div>
           </div>
 
