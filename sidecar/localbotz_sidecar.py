@@ -126,6 +126,10 @@ class Sidecar:
         self._coding_store = None
         self._plugins_store = None
         self._feedback_store = None
+        self._outreach_store = None
+        self._marketing_store = None
+        self._employees_store = None
+        self._browser_engines = None
         # Vault passphrase from a successful unlock, kept in memory
         # only so an encrypted backup can be made with the same
         # passphrase the UI promises ("you need your passphrase to
@@ -448,6 +452,43 @@ class Sidecar:
 
     feedback = feedback_store
 
+    def outreach_store(self):
+        if self._outreach_store is None:
+            from outreach import OutreachStore
+
+            self._outreach_store = OutreachStore(
+                self.data_dir, sidecar=self)
+        return self._outreach_store
+
+    outreach = outreach_store
+
+    def marketing_store(self):
+        if self._marketing_store is None:
+            from marketing import MarketingStore
+
+            self._marketing_store = MarketingStore(
+                self.data_dir, sidecar=self)
+        return self._marketing_store
+
+    marketing = marketing_store
+
+    def employees_store(self):
+        if self._employees_store is None:
+            from employees import EmployeesStore
+
+            self._employees_store = EmployeesStore(
+                self.data_dir, sidecar=self)
+        return self._employees_store
+
+    employees = employees_store
+
+    def browser_engines(self):
+        if self._browser_engines is None:
+            from lightpanda import BrowserEngines
+
+            self._browser_engines = BrowserEngines(self.data_dir)
+        return self._browser_engines
+
     def reset_lazy_stores(self) -> None:
         """Drop cached feature stores after a data reset deleted
         their files, so the next request reopens fresh state."""
@@ -465,6 +506,10 @@ class Sidecar:
         self._coding_store = None
         self._plugins_store = None
         self._feedback_store = None
+        self._outreach_store = None
+        self._marketing_store = None
+        self._employees_store = None
+        self._browser_engines = None
         self._file_library = None
         self._vault_passphrase = None
 
@@ -4198,6 +4243,36 @@ def _browser_routes(sidecar, method, path, query, body):
         return 200, store.set_website_permission(
             _s(body.get("domain") or body.get("host")),
             _s(body.get("decision")).lower())
+    # -- engine picker: builtin / Lightpanda / Chrome-Edge CDP --
+    if path.startswith(f"{base}/engine"):
+        engines = sidecar.browser_engines()
+        if path == f"{base}/engine" and method == "GET":
+            return 200, engines.detect()
+        if path == f"{base}/engine/settings" and method == "POST":
+            return 200, {"settings": engines.update_settings(body)}
+        if path == f"{base}/engine/serve/start" and method == "POST":
+            return 200, engines.start_serve()
+        if path == f"{base}/engine/serve/stop" and method == "POST":
+            return 200, engines.stop_serve()
+        if path == f"{base}/engine/fetch" and method == "POST":
+            return 200, engines.fetch_dump(
+                _s(body.get("url")),
+                _s(body.get("dump")) or "markdown")
+        if path == f"{base}/engine/task" and method == "POST":
+            return 200, engines.agent_task(
+                body.get("steps") or [],
+                engine=_s(body.get("engine")) or None,
+                record_name=_s(body.get("record_name")))
+        if path == f"{base}/engine/scripts" and method == "GET":
+            return 200, {"scripts": engines.list_scripts()}
+        if path == f"{base}/engine/scripts/save" and method == "POST":
+            return 200, engines.save_script(
+                _s(body.get("name")), body.get("steps") or [],
+                _s(body.get("engine")) or "lightpanda")
+        if path == f"{base}/engine/scripts/replay" and method == "POST":
+            return 200, engines.replay_script(_s(body.get("name")))
+        if path == f"{base}/engine/benchmark" and method == "POST":
+            return 200, engines.benchmark(body.get("urls"))
     return None
 
 
@@ -4255,6 +4330,29 @@ def _coding_routes(sidecar, method, path, query, body):
         result = store.write_file(project, _s(body.get("path")),
                                   str(body.get("content") or ""))
         return 200, {"ok": True, **result}
+    if path == "/coding/guidelines" and method == "GET":
+        return 200, {"coding_guidelines":
+                     store.guidelines_enabled()}
+    if path == "/coding/guidelines" and method == "POST":
+        return 200, store.set_guidelines(
+            bool(body.get("enabled")))
+    if path == "/coding/instructions/preview" and method == "POST":
+        from coding_guidelines import (preview_instructions,
+                                       public_preview)
+        return 200, public_preview(preview_instructions(
+            project, body.get("targets")))
+    if path == "/coding/instructions/apply" and method == "POST":
+        from coding_guidelines import apply_instructions
+        return 200, apply_instructions(
+            project, body.get("targets"),
+            approved=body.get("approved") is True,
+            expected_hashes=body.get("expected_hashes") or {})
+    if path == "/coding/diff-check" and method == "POST":
+        from coding_guidelines import check_diff
+        return 200, {"warnings": check_diff(
+            body.get("changes") or [],
+            task=_s(body.get("task")),
+            context_paths=body.get("context_paths") or [])}
     if path == "/coding/task" and method == "POST":
         turn = store.run_task(project, _s(body.get("task")),
                               model=_s(body.get("model")) or "hub-fast")
@@ -4501,12 +4599,377 @@ def _feedback_routes(sidecar, method, path, query, body):
     return None
 
 
+
+def _outreach_routes(sidecar, method, path, query, body):
+    store = sidecar.outreach_store()
+    if path == "/outreach/today" and method == "GET":
+        return 200, store.today()
+    if path == "/outreach/settings" and method == "GET":
+        return 200, {"settings": store.get_settings()}
+    if path == "/outreach/settings" and method == "POST":
+        # Verifier / paid-source keys go to the secret store only.
+        for field, secret in (
+                ("verifier_api_key", "outreach-verifier-api-key"),
+                ("apollo_api_key", "outreach-apollo-api-key"),
+                ("hunter_api_key", "outreach-hunter-api-key"),
+                ("zoominfo_api_key", "outreach-zoominfo-api-key")):
+            value = _s(body.pop(field, ""))
+            if value:
+                sidecar.store_secret(secret, value)
+        return 200, {"settings": store.update_settings(body)}
+    if path == "/outreach/pause" and method == "POST":
+        return 200, {"settings": store.set_paused(
+            body.get("paused") is not False)}
+    if path == "/outreach/discover" and method == "POST":
+        return 200, store.discover_osm(
+            _s(body.get("category")), _s(body.get("city")),
+            body.get("limit") or 50)
+    if path == "/outreach/import-csv" and method == "POST":
+        return 200, store.import_csv(body.get("csv") or "")
+    if path == "/outreach/paid-quote" and method == "POST":
+        return 200, store.paid_source_quote(
+            _s(body.get("provider")), body.get("count") or 0)
+    if path == "/outreach/paid-run" and method == "POST":
+        return 200, store.paid_source_run(
+            _s(body.get("provider")), _s(body.get("category")),
+            _s(body.get("city")), body.get("count") or 0,
+            confirmed=body.get("confirmed") is True)
+    if path == "/outreach/companies" and method == "GET":
+        return 200, {"companies": store.list_companies(
+            q=query.get("q", ""), status=query.get("status", ""),
+            category=query.get("category", ""))}
+    if path == "/outreach/companies" and method == "POST":
+        return 200, store.add_companies([body], source="manual")
+    if path == "/outreach/companies/get" and method == "POST":
+        return 200, {"company": store.get_company(
+            _s(body.get("id")))}
+    if path == "/outreach/companies/update" and method == "POST":
+        return 200, {"company": store.update_company(
+            _s(body.get("id")), body)}
+    if path == "/outreach/companies/delete" and method == "POST":
+        return 200, store.delete_company(_s(body.get("id")))
+    if path == "/outreach/companies/research" and method == "POST":
+        return 200, store.research_company(_s(body.get("id")))
+    if path == "/outreach/companies/signal" and method == "POST":
+        return 200, {"company": store.confirm_signal(
+            _s(body.get("id")), _s(body.get("type")),
+            confirmed=body.get("confirmed") is not False)}
+    if path == "/outreach/people" and method == "GET":
+        return 200, {"people": store.list_people(
+            company_id=query.get("company_id", ""),
+            email_status=query.get("email_status", ""))}
+    if path == "/outreach/people" and method == "POST":
+        return 200, {"person": store.add_person(body)}
+    if path == "/outreach/people/update" and method == "POST":
+        return 200, {"person": store.update_person(
+            _s(body.get("id")), body)}
+    if path == "/outreach/people/delete" and method == "POST":
+        return 200, store.delete_person(_s(body.get("id")))
+    if path == "/outreach/people/suggest-email" and method == "POST":
+        return 200, store.suggest_email(_s(body.get("id")))
+    if path == "/outreach/people/verify-email" and method == "POST":
+        person_id = _s(body.get("id"))
+        email = _s(body.get("email"))
+        if person_id and not email:
+            person = next((p for p in store.list_people()
+                           if p["id"] == person_id), None)
+            email = (person or {}).get("email", "")
+        return 200, store.verify_email(email, person_id=person_id)
+    if path == "/outreach/sequences" and method == "GET":
+        return 200, {"sequences": store.list_sequences()}
+    if path == "/outreach/sequences" and method == "POST":
+        return 200, {"sequence": store.save_sequence(body)}
+    if path == "/outreach/draft-sequence" and method == "POST":
+        return 200, store.draft_sequence(
+            _s(body.get("person_id")),
+            sequence_id=_s(body.get("sequence_id")),
+            offer=_s(body.get("offer")),
+            use_model=body.get("use_model") is not False)
+    if path == "/outreach/messages" and method == "GET":
+        return 200, {"messages": store.list_messages(
+            status=query.get("status", ""))}
+    if path == "/outreach/messages/update" and method == "POST":
+        return 200, {"message": store.update_message(
+            _s(body.get("id")), body)}
+    if path == "/outreach/messages/approve" and method == "POST":
+        return 200, {"message": store.approve_message(
+            _s(body.get("id")),
+            scheduled_at=_s(body.get("scheduled_at")))}
+    if path == "/outreach/messages/cancel" and method == "POST":
+        return 200, {"message": store.cancel_message(
+            _s(body.get("id")))}
+    if path == "/outreach/messages/send" and method == "POST":
+        return 200, {"message": store.send_message(
+            _s(body.get("id")))}
+    if path == "/outreach/messages/check" and method == "POST":
+        return 200, {"checks": store.pre_send_check(body)}
+    if path == "/outreach/run-due" and method == "POST":
+        return 200, store.run_due()
+    if path == "/outreach/replies" and method == "GET":
+        return 200, {"replies": store.list_replies(
+            classification=query.get("classification", ""))}
+    if path == "/outreach/replies" and method == "POST":
+        return 200, {"reply": store.add_reply(body)}
+    if path == "/outreach/replies/import-inbox" and method == "POST":
+        return 200, store.import_replies_from_inbox(
+            limit=body.get("limit") or 30)
+    if path == "/outreach/replies/draft" and method == "POST":
+        return 200, {"reply": store.draft_reply_answer(
+            _s(body.get("id")),
+            use_model=body.get("use_model") is not False)}
+    if path == "/outreach/replies/send" and method == "POST":
+        return 200, {"reply": store.send_reply_answer(
+            _s(body.get("id")),
+            approved=body.get("approved") is True)}
+    if path == "/outreach/meetings" and method == "POST":
+        return 200, {"meeting": store.book_meeting(body)}
+    if path == "/outreach/inbound" and method == "GET":
+        return 200, {"leads": store.list_inbound()}
+    if path == "/outreach/inbound/token" and method == "POST":
+        return 200, store.generate_inbound_token()
+    if path == "/outreach/inbound/update" and method == "POST":
+        return 200, {"lead": store.update_inbound(
+            _s(body.get("id")), _s(body.get("status")))}
+    if path == "/outreach/inbound/to-company" and method == "POST":
+        return 200, store.inbound_to_company(_s(body.get("id")))
+    if path == "/outreach/suppression" and method == "GET":
+        return 200, {"suppression": store.list_suppression()}
+    if path == "/outreach/suppression" and method == "POST":
+        return 200, {"entry": store.suppress(
+            email=_s(body.get("email")),
+            domain=_s(body.get("domain")),
+            reason=_s(body.get("reason")) or "manual")}
+    if path == "/outreach/suppression/delete" and method == "POST":
+        return 200, store.unsuppress(_s(body.get("id")))
+    if path == "/outreach/calendar" and method == "GET":
+        return 200, {"events": store.calendar(
+            days=int(query.get("days") or 30))}
+    if path == "/outreach/numbers" and method == "GET":
+        return 200, store.numbers(days=int(query.get("days") or 30))
+    if path == "/outreach/export" and method == "GET":
+        kind = query.get("kind") or "companies"
+        return 200, {"csv": store.export_csv(kind),
+                     "filename": f"outreach-{kind}.csv"}
+    if path == "/outreach/guide" and method == "GET":
+        return 200, store.legal_guide()
+    return None
+
+
+
+def _marketing_routes(sidecar, method, path, query, body):
+    store = sidecar.marketing_store()
+    if path == "/marketing/dna" and method == "GET":
+        return 200, {"dna": store.list_dna(),
+                     "choices": {"palettes": __import__(
+                         "marketing").PALETTES}}
+    if path == "/marketing/dna" and method == "POST":
+        return 200, {"dna": store.save_dna(body)}
+    if path == "/marketing/dna/delete" and method == "POST":
+        return 200, store.delete_dna(_s(body.get("id")))
+    if path == "/marketing/dna/scan" and method == "POST":
+        return 200, store.scan_website(_s(body.get("url")))
+    if path == "/marketing/dna/scratch" and method == "POST":
+        return 200, store.build_from_scratch(body)
+    if path == "/marketing/dna/upload" and method == "POST":
+        return 200, store.dna_from_uploads(body)
+    if path == "/marketing/templates" and method == "GET":
+        return 200, {"templates": store.sample_templates()}
+    if path == "/marketing/templates/use" and method == "POST":
+        return 200, store.use_template(body.get("index"))
+    if path == "/marketing/campaigns" and method == "GET":
+        return 200, {"campaigns": store.list_campaigns()}
+    if path == "/marketing/campaigns" and method == "POST":
+        return 200, {"campaign": store.create_campaign(body)}
+    if path == "/marketing/campaigns/asset/update" and method == "POST":
+        return 200, {"asset": store.update_asset(
+            _s(body.get("campaign_id")), _s(body.get("asset_id")),
+            body)}
+    if path == "/marketing/campaigns/asset/png" and method == "POST":
+        return 200, store.asset_png(_s(body.get("campaign_id")),
+                                    _s(body.get("asset_id")))
+    if path == "/marketing/campaigns/asset/svg" and method == "POST":
+        return 200, store.asset_svg(_s(body.get("campaign_id")),
+                                    _s(body.get("asset_id")))
+    if path == "/marketing/campaigns/asset/library" and method == "POST":
+        return 200, store.save_asset_to_library(
+            _s(body.get("campaign_id")), _s(body.get("asset_id")))
+    if path == "/marketing/campaigns/schedule" and method == "POST":
+        return 200, store.schedule_campaign(
+            _s(body.get("campaign_id")), _s(body.get("when")))
+    if path == "/marketing/photoshoot" and method == "POST":
+        # Image provider keys go to the secret store only.
+        for field, secret in (
+                ("openai_api_key", "openai-image-api-key"),
+                ("gemini_api_key", "gemini-image-api-key")):
+            value = _s(body.pop(field, ""))
+            if value:
+                sidecar.store_secret(secret, value)
+        return 200, store.photoshoot(body)
+    if path == "/marketing/video/promo" and method == "POST":
+        return 200, store.photos_to_video(body)
+    if path == "/marketing/video/reel" and method == "POST":
+        return 200, store.highlight_reel(body)
+    if path == "/marketing/video/loop" and method == "POST":
+        return 200, store.looping_animation(body)
+    if path == "/marketing/website" and method == "POST":
+        return 200, store.generate_website(_s(body.get("dna_id")))
+    if path == "/marketing/brand-book" and method == "POST":
+        return 200, store.generate_brand_book(_s(body.get("dna_id")))
+    return None
+
+
+def _employees_routes(sidecar, method, path, query, body):
+    store = sidecar.employees_store()
+    # ---- REST /v1 (per-agent key scopes) ----
+    if path.startswith("/v1/"):
+        if path == "/v1/openapi.json" and method == "GET":
+            from employees import openapi_spec
+            return 200, openapi_spec()
+        key = _s(body.pop("_agent_key", "")) or _s(
+            query.get("agent_key", ""))
+        parts = [p for p in path.split("/") if p]
+        if path == "/v1/employees" and method == "GET":
+            store.check_key(key, "read")
+            return 200, {"employees": store.list_employees(
+                _s(query.get("department")))}
+        if path == "/v1/employees" and method == "POST":
+            actor = store.check_key(key, "staff")["name"]
+            return 201, {"employee": store.create_employee(
+                body, actor=actor)}
+        if len(parts) == 3 and parts[1] == "employees" \
+                and method == "GET":
+            store.check_key(key, "read")
+            return 200, {"employee": store.get_employee(parts[2])}
+        if len(parts) == 4 and parts[1] == "employees" \
+                and parts[3] == "model" and method == "POST":
+            actor = store.check_key(key, "staff")["name"]
+            return 200, {"employee": store.set_model(
+                parts[2], _s(body.get("model")), actor=actor)}
+        if path == "/v1/tasks" and method == "GET":
+            store.check_key(key, "read")
+            return 200, {"tasks": store.list_tasks(
+                _s(query.get("employee")),
+                _s(query.get("status")))}
+        if path == "/v1/tasks" and method == "POST":
+            actor = store.check_key(key, "generate")["name"]
+            return 201, {"task": store.create_task(
+                _s(body.get("employee")), _s(body.get("prompt")),
+                task_type=_s(body.get("type")) or "general",
+                title=_s(body.get("title")), actor=actor,
+                background=bool(body.get("background")))}
+        if len(parts) == 3 and parts[1] == "tasks" \
+                and method == "GET":
+            store.check_key(key, "read")
+            if query.get("wait"):
+                return 200, {"task": store.wait_task(
+                    parts[2], float(query.get("wait") or 120))}
+            return 200, {"task": store.get_task(parts[2])}
+        if len(parts) == 4 and parts[1] == "tasks" \
+                and parts[3] == "reply" and method == "POST":
+            actor = store.check_key(key, "generate")["name"]
+            return 200, {"task": store.reply_task(
+                parts[2], _s(body.get("message")), actor=actor)}
+        return None
+    # ---- UI routes (sidecar token) ----
+    if path == "/employees/list" and method == "GET":
+        return 200, {"employees": store.list_employees(
+            _s(query.get("department"))),
+            "settings": store.settings()}
+    if path == "/employees/create" and method == "POST":
+        return 200, {"employee": store.create_employee(body)}
+    if path == "/employees/update" and method == "POST":
+        return 200, {"employee": store.update_employee(
+            _s(body.get("handle")), body)}
+    if path == "/employees/delete" and method == "POST":
+        return 200, store.delete_employee(
+            _s(body.get("handle")),
+            keep_files=body.get("keep_files", True) is not False)
+    if path == "/employees/set-model" and method == "POST":
+        return 200, {"employee": store.set_model(
+            _s(body.get("handle")), _s(body.get("model")))}
+    if path == "/employees/team" and method == "POST":
+        return 200, store.create_team(_s(body.get("department")))
+    if path == "/employees/files" and method == "GET":
+        return 200, {"employee": store.get_employee(
+            _s(query.get("handle")))}
+    if path == "/employees/file/read" and method == "POST":
+        return 200, store.read_file(_s(body.get("handle")),
+                                    _s(body.get("path")))
+    if path == "/employees/file/write" and method == "POST":
+        return 200, store.write_file(
+            _s(body.get("handle")), _s(body.get("path")),
+            body.get("content") or "")
+    if path == "/employees/backup" and method == "POST":
+        return 200, store.backup_employee(_s(body.get("handle")))
+    if path == "/employees/backups" and method == "GET":
+        return 200, {"backups": store.list_backups(
+            _s(query.get("handle")))}
+    if path == "/employees/restore" and method == "POST":
+        return 200, store.restore_backup(
+            _s(body.get("handle")), _s(body.get("snapshot")))
+    if path == "/employees/export" and method == "POST":
+        return 200, store.export_employee(_s(body.get("handle")))
+    if path == "/employees/tasks" and method == "GET":
+        return 200, {"tasks": store.list_tasks(
+            _s(query.get("employee")), _s(query.get("status")))}
+    if path == "/employees/task" and method == "GET":
+        if query.get("wait"):
+            return 200, {"task": store.wait_task(
+                _s(query.get("code")),
+                float(query.get("wait") or 120))}
+        return 200, {"task": store.get_task(_s(query.get("code")))}
+    if path == "/employees/task/create" and method == "POST":
+        return 200, {"task": store.create_task(
+            _s(body.get("employee")), _s(body.get("prompt")),
+            task_type=_s(body.get("type")) or "general",
+            title=_s(body.get("title")),
+            background=bool(body.get("background")))}
+    if path == "/employees/task/reply" and method == "POST":
+        return 200, {"task": store.reply_task(
+            _s(body.get("code")), _s(body.get("message")))}
+    if path == "/employees/task/batch" and method == "POST":
+        prompts = body.get("prompts")
+        if isinstance(prompts, str):
+            prompts = [line for line in prompts.splitlines()
+                       if line.strip()]
+        return 200, store.create_batch(
+            _s(body.get("employee")), prompts or [],
+            task_type=_s(body.get("type")) or "general")
+    if path == "/employees/queue/run" and method == "POST":
+        return 200, store.run_queue()
+    if path == "/employees/studio" and method == "POST":
+        marketing = None
+        try:
+            marketing = sidecar.marketing_store()
+        except Exception:
+            marketing = None
+        return 200, store.studio_generate(
+            _s(body.get("employee")), _s(body.get("kind")),
+            _s(body.get("prompt")), marketing=marketing)
+    if path == "/employees/settings" and method == "GET":
+        return 200, {"settings": store.settings(),
+                     "keys": store.list_agent_keys(),
+                     "audit": store.list_audit()}
+    if path == "/employees/pause" and method == "POST":
+        return 200, {"settings": store.set_paused(
+            bool(body.get("paused")))}
+    if path == "/employees/guidelines" and method == "POST":
+        return 200, {"settings": store.set_coding_guidelines(
+            bool(body.get("enabled")))}
+    if path == "/employees/keys/create" and method == "POST":
+        return 200, store.create_agent_key(
+            _s(body.get("name")), body.get("scopes") or [])
+    if path == "/employees/keys/revoke" and method == "POST":
+        return 200, store.revoke_agent_key(_s(body.get("id")))
+    return None
+
+
 # -- dispatch -----------------------------------------------------------------
 
 _WIRED_PREFIXES = (
     "/office/", "/library/drawings", "/library/docs/",
     "/integrations/", "/feed", "/ideas", "/vault/", "/permissions",
-    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/",
+    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/",
 )
 
 
@@ -4555,6 +5018,12 @@ def _wired_dispatch(sidecar, method, path, query, body):
             result = _plugins_routes(sidecar, method, path, query, body)
         elif path.startswith("/feedback/"):
             result = _feedback_routes(sidecar, method, path, query, body)
+        elif path.startswith("/outreach/"):
+            result = _outreach_routes(sidecar, method, path, query, body)
+        elif path.startswith("/marketing/"):
+            result = _marketing_routes(sidecar, method, path, query, body)
+        elif path.startswith("/employees/") or path.startswith("/v1/"):
+            result = _employees_routes(sidecar, method, path, query, body)
         else:
             result = None
     except _RouteError as exc:
@@ -4579,8 +5048,12 @@ def _wired_dispatch(sidecar, method, path, query, body):
             return 403, {"error": str(exc)}
         if name == "VaultNotFoundError":
             return 404, {"error": str(exc)}
+        if name == "EmployeesError" and "permission" in str(exc):
+            return 403, {"error": str(exc)}
         if name in ("OfficeError", "IntegrationError", "PluginsError",
-                    "FeedIdeasError"):
+                    "FeedIdeasError", "OutreachError", "MarketingError",
+                    "EmployeesError", "LightpandaError",
+                    "GuidelinesError"):
             return _not_found_status(str(exc)), {"error": str(exc)}
         if isinstance(exc, (ValueError, TypeError)):
             return 400, {"error": str(exc)}
@@ -4799,6 +5272,51 @@ def make_handler(sidecar: Sidecar):
                     )
                     status, payload = _inbound_webhook(
                         sidecar, hook_id, token, self._body())
+                    return self._send(status, payload)
+                # Outreach inbound form + unsubscribe link:
+                # authenticated by their own tokens, before the
+                # sidecar bearer token.
+                if path == "/outreach/inbound" and self.command == "POST":
+                    from urllib.parse import parse_qs, urlparse
+
+                    body = self._body()
+                    token = (
+                        self.headers.get("X-LocalBotz-Token")
+                        or body.get("token")
+                        or parse_qs(urlparse(self.path).query)
+                        .get("token", [""])[0])
+                    try:
+                        lead = sidecar.outreach_store().add_inbound(
+                            body, token=token)
+                    except Exception as exc:
+                        return self._send(401, {"error": str(exc)})
+                    return self._send(202, {"ok": True, "lead": lead})
+                if path == "/outreach/unsubscribe" \
+                        and self.command == "GET":
+                    from urllib.parse import parse_qs, urlparse
+
+                    query = {k: v[0] for k, v in parse_qs(
+                        urlparse(self.path).query).items() if v}
+                    try:
+                        result = sidecar.outreach_store(
+                        ).handle_unsubscribe(
+                            query.get("email", ""),
+                            query.get("token", ""))
+                    except Exception as exc:
+                        return self._send(400, {"error": str(exc)})
+                    return self._send(200, result)
+                # AI Employees REST API: per-agent key scopes
+                # (read/generate/staff), not the sidecar token.
+                if path.startswith("/v1/"):
+                    from urllib.parse import parse_qs, urlparse
+
+                    query = {k: v[0] for k, v in parse_qs(
+                        urlparse(self.path).query).items() if v}
+                    body = self._body() if self.command == "POST" else {}
+                    body["_agent_key"] = self.headers.get(
+                        "X-LocalBotz-Agent-Key", "")
+                    status, payload = _wired_dispatch(
+                        sidecar, self.command, path, query, body)
                     return self._send(status, payload)
                 if not self._auth_ok():
                     return self._send(401, {"error": "Missing or wrong sidecar token."})
