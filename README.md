@@ -76,8 +76,30 @@ Your prompts, files and outputs stay on your computer.
   output nodes on a simple canvas, run the graph, save/load it as JSON.
   High-risk tool nodes need explicit approval.
 - 📓 **Notebook** — local Markdown notes with search.
+- 🧠 **Agent Memory** — our own local-first memory system: agents
+  remember facts, preferences, decisions, people, projects, tasks and
+  lessons in a local SQLite store (FTS5 search, optional semantic
+  embeddings via your provider key). Relevant memories are recalled
+  into agent/team runs, auto-captured candidates wait in a Review
+  queue for your approval, and secrets are refused at save time.
+  MCP tools: `memory_search`, `memory_add`, `memory_list`,
+  `memory_forget` (approval-gated).
+- 🧩 **Skills & design tools** — install skill packs and design
+  tools from the [localbotz-skills](https://github.com/webginet-sys/localbotz-skills)
+  registry (or a local folder) into your skills folder: office
+  quotations, Reels SEO, YouTube research, video scripts, CCTV checks,
+  release notes, code review, client email, brand kit, thumbnails and
+  more. Checksums verified, scripts never auto-run (approval first),
+  selected skills inject into agent runs; MCP `skills_list` /
+  `skills_get`.
+- 🔗 **Add from link** — saw a skill or MCP tool in a video? Paste
+  the YouTube/Facebook/GitHub/website link (or upload a file/zip),
+  review a plain-language draft with safety warnings, approve to
+  install. Nothing runs automatically; MCP tools stay off until you
+  test and enable them. In chat, a link plus "add this skill/MCP"
+  opens the same wizard.
 - 🛡️ **Encrypted backup & safety** — password-encrypted (AES-256-GCM)
-  export/import of config, profiles, transcripts, notes and workflows.
+  export/import of config, profiles, transcripts, notes, workflows and memories.
   Provider keys are excluded by default; including the encrypted vault
   needs an explicit opt-in. Transfer the file over your LAN or USB — no
   cloud relay. An emergency-stop kill switch blocks runs and mutating
@@ -105,6 +127,9 @@ Until then, these are the screens in the app today:
 | **Team Chat** | 2–6 agents: parallel, review, relay, commander, broadcast compare |
 | **Canvas** | Node workflows: prompt/model/tool/video, run + save JSON |
 | **Notebook** | Local Markdown notes with search |
+| **Memory** | Agent Memory: search, review queue, pin/archive/forget, stats |
+| **Skills** | Registry skills + design tools: install, enable, update, remove |
+| **Add from link** | Paste a link → review plain-language draft → install |
 | **Backup & Safety** | Encrypted backup export/import, emergency stop |
 | **Usage** | Token heatmap, speed, time-to-first-token |
 | **Sessions** | Chat with local or cloud models, tools and artifacts |

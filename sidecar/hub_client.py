@@ -239,3 +239,43 @@ def chat_once(sidecar, alias: str, messages: list[dict],
              or data.get("model") or alias)
     return {"text": text, "tokens": tokens, "cost_usd": cost_usd,
             "provider": str(provider), "model": str(model)}
+
+
+def embeddings(sidecar, model: str, texts: list[str],
+               timeout: int = 120) -> list[list[float]]:
+    """OpenAI-compatible embeddings via the hub (POST /v1/embeddings).
+
+    Used by Agent Memory semantic search when the user configures an
+    embedding model. Raises HubError when the hub/provider cannot
+    embed — callers fall back to keyword search, never to a cloud
+    service of our own.
+    """
+    key = ensure_app_key(sidecar)
+    req = urllib.request.Request(
+        hub_url() + "/v1/embeddings", method="POST",
+        data=json.dumps({"model": model, "input": texts}).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read() or b"{}")
+        except Exception:
+            detail = {}
+        msg = (detail.get("error") or {}).get("message") or f"HTTP {e.code}"
+        raise HubError(f"Creator Hub embeddings ({model}): {msg}")
+    except Exception as e:
+        raise HubError(
+            "Creator Hub is not running on this computer, so embeddings "
+            f"are unavailable. ({e})")
+    items = sorted(data.get("data") or [],
+                   key=lambda d: int(d.get("index") or 0))
+    vectors = [d.get("embedding") for d in items]
+    if len(vectors) != len(texts) or not all(
+            isinstance(v, list) and v for v in vectors):
+        raise HubError(
+            f"Creator Hub embeddings ({model}) returned no usable "
+            "vectors.")
+    return vectors

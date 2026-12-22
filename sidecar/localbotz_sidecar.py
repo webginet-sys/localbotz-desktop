@@ -107,6 +107,9 @@ class Sidecar:
         self._youtube = None  # youtube_research.YouTubeResearch (lazy)
         self._git_accounts = None  # git_accounts.GitAccounts (lazy)
         self._multiagent = None  # multiagent.MultiAgentStore (lazy)
+        self._agent_memory = None  # agent_memory.MemoryStore (lazy)
+        self._skills_manager = None  # skills_manager.SkillsManager (lazy)
+        self._add_from_link = None  # add_from_link.AddFromLink (lazy)
         self._init_db()
 
     def run_manager(self):
@@ -199,8 +202,39 @@ class Sidecar:
             self._multiagent = MultiAgentStore(
                 self.data_dir, sidecar=self,
                 config_provider=lambda: self.get_settings(),
-                config_applier=lambda cfg: self.put_settings(cfg))
+                config_applier=lambda cfg: self.put_settings(cfg),
+                memory_provider=lambda: self.agent_memory(),
+                skills_provider=lambda: self.skills_manager())
         return self._multiagent
+
+    def agent_memory(self):
+        """Agent Memory (lazy): local SQLite store under
+        <data_dir>/memory/. Auto-capture uses hub-cheap, embeddings
+        use the hub /v1/embeddings route when configured; search
+        works fully offline either way."""
+        if self._agent_memory is None:
+            from agent_memory import MemoryStore
+
+            self._agent_memory = MemoryStore(self.data_dir, sidecar=self)
+        return self._agent_memory
+
+    def skills_manager(self):
+        """Skills Manager (lazy): registry skills + design tools
+        installed into <data_dir>/skills/. Scripts never auto-run."""
+        if self._skills_manager is None:
+            from skills_manager import SkillsManager
+
+            self._skills_manager = SkillsManager(self.data_dir)
+        return self._skills_manager
+
+    def add_from_link(self):
+        """Add-from-link wizard backend (lazy): link/upload -> draft
+        -> safety scan -> approved install."""
+        if self._add_from_link is None:
+            from add_from_link import AddFromLink
+
+            self._add_from_link = AddFromLink(sidecar=self)
+        return self._add_from_link
 
     # -- database ------------------------------------------------------
     def _connect(self) -> sqlite3.Connection:
@@ -1612,6 +1646,152 @@ def make_handler(sidecar: Sidecar):
                         return self._send(400, {"error": str(e)})
                     return self._send(404, {
                         "error": f"Unknown route: {path}"})
+
+                # -- Agent Memory --
+                if path.startswith("/memory/"):
+                    from agent_memory import MemoryError
+                    from urllib.parse import parse_qs, urlparse
+
+                    mem = sidecar.agent_memory()
+                    try:
+                        body = self._body() if self.command == "POST" else {}
+                        query = parse_qs(urlparse(self.path).query)
+                        q = lambda name: (query.get(name) or [""])[0]
+                        if path == "/memory/list" and self.command == "GET":
+                            return self._send(200, {"memories": mem.list(
+                                scope=q("scope"), kind=q("kind"),
+                                tag=q("tag"),
+                                pinned_only=q("pinned") == "1",
+                                include_archived=q("archived") == "1")})
+                        if path == "/memory/search" and self.command == "GET":
+                            return self._send(200, mem.search(
+                                q("q"), scope=q("scope"), kind=q("kind"),
+                                limit=int(q("limit") or 20)))
+                        if path == "/memory/stats" and self.command == "GET":
+                            return self._send(200, {
+                                "stats": mem.stats(),
+                                "settings": mem.get_settings()})
+                        if path == "/memory/settings" and self.command == "POST":
+                            return self._send(200, {
+                                "settings": mem.update_settings(body)})
+                        if path == "/memory/add" and self.command == "POST":
+                            return self._send(200, mem.add(
+                                body,
+                                allow_duplicate=bool(
+                                    body.get("allow_duplicate"))))
+                        if path == "/memory/update" and self.command == "POST":
+                            return self._send(200, mem.update(
+                                str(body.get("id") or ""), body))
+                        if path == "/memory/forget" and self.command == "POST":
+                            return self._send(200, mem.forget(
+                                str(body.get("id") or "")))
+                        if path == "/memory/review" and self.command == "GET":
+                            return self._send(200, {
+                                "candidates": mem.list_review()})
+                        if path == "/memory/review/approve" \
+                                and self.command == "POST":
+                            return self._send(200, mem.approve_review(
+                                str(body.get("id") or ""),
+                                body.get("edits") or None))
+                        if path == "/memory/review/reject" \
+                                and self.command == "POST":
+                            return self._send(200, mem.reject_review(
+                                str(body.get("id") or "")))
+                        if path == "/memory/capture" and self.command == "POST":
+                            return self._send(200, mem.capture_transcript(
+                                str(body.get("transcript") or ""),
+                                source=str(body.get("source") or "chat"),
+                                scope=str(body.get("scope") or "user"),
+                                force=True))
+                        if path == "/memory/export" and self.command == "GET":
+                            return self._send(200, mem.export_json())
+                        if path == "/memory/import" and self.command == "POST":
+                            return self._send(200, mem.import_json(
+                                body.get("payload") or body))
+                        if path == "/memory/mcp" and self.command == "POST":
+                            return self._send(200, mem.handle_mcp(
+                                str(body.get("tool") or ""),
+                                body.get("args") or {}))
+                    except MemoryError as e:
+                        return self._send(400, {"error": str(e)})
+                    except (TypeError, ValueError):
+                        return self._send(400, {
+                            "error": "That memory request was not "
+                                     "understood."})
+                    return self._send(404, {
+                        "error": f"Unknown memory route: {path}"})
+
+                # -- Skills Manager --
+                if path.startswith("/skills-manager/"):
+                    from skills_manager import SkillsError
+                    from urllib.parse import parse_qs, urlparse
+
+                    sm = sidecar.skills_manager()
+                    try:
+                        body = self._body() if self.command == "POST" else {}
+                        query = parse_qs(urlparse(self.path).query)
+                        q = lambda name: (query.get(name) or [""])[0]
+                        if path == "/skills-manager/installed" and self.command == "GET":
+                            return self._send(200, {
+                                "skills": sm.list_installed(),
+                                "settings": sm.settings()})
+                        if path == "/skills-manager/settings" and self.command == "POST":
+                            return self._send(200, {
+                                "settings": sm.update_settings(body)})
+                        if path == "/skills-manager/registry" and self.command == "GET":
+                            return self._send(200, sm.browse_registry(q("source")))
+                        if path == "/skills-manager/install" and self.command == "POST":
+                            return self._send(200, sm.install(
+                                str(body.get("name") or ""),
+                                str(body.get("source") or "")))
+                        if path == "/skills-manager/remove" and self.command == "POST":
+                            return self._send(200, sm.remove(
+                                str(body.get("name") or "")))
+                        if path == "/skills-manager/enable" and self.command == "POST":
+                            return self._send(200, sm.set_enabled(
+                                str(body.get("name") or ""),
+                                bool(body.get("enabled"))))
+                        if path == "/skills-manager/detail" and self.command == "GET":
+                            return self._send(200, {
+                                "skill": sm.get_installed(q("name"))})
+                        if path == "/skills-manager/run-script" and self.command == "POST":
+                            return self._send(200, sm.run_script(
+                                str(body.get("name") or ""),
+                                str(body.get("script") or ""),
+                                approved=bool(body.get("approved")),
+                                args=body.get("args") or []))
+                        if path == "/skills-manager/mcp" and self.command == "POST":
+                            return self._send(200, sm.handle_mcp(
+                                str(body.get("tool") or ""),
+                                body.get("args") or {}))
+                    except SkillsError as e:
+                        return self._send(400, {"error": str(e)})
+                    return self._send(404, {
+                        "error": f"Unknown skills-manager route: {path}"})
+
+                # -- Add from link --
+                if path.startswith("/add-from-link/"):
+                    from add_from_link import AddFromLinkError
+
+                    wizard = sidecar.add_from_link()
+                    try:
+                        body = self._body() if self.command == "POST" else {}
+                        if path == "/add-from-link/analyze" and self.command == "POST":
+                            return self._send(200, wizard.analyze(
+                                url=str(body.get("url") or ""),
+                                pasted_text=str(body.get("pasted_text") or ""),
+                                upload=body.get("upload") or None))
+                        if path == "/add-from-link/install" and self.command == "POST":
+                            return self._send(200, wizard.install_draft(
+                                body.get("draft") or {},
+                                approved=bool(body.get("approved")),
+                                env_values=body.get("env_values") or {}))
+                    except AddFromLinkError as e:
+                        return self._send(400, {"error": str(e)})
+                    except ValueError as e:
+                        return self._send(400, {"error": str(e)})
+                    return self._send(404, {
+                        "error": f"Unknown add-from-link route: {path}"})
                 if path == "/updates/github" and self.command == "GET":
                     # GitHub Releases check (Settings -> About). Reports
                     # state + links only; never downloads/installs.

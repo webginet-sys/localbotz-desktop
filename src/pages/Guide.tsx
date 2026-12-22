@@ -110,6 +110,38 @@ export default function Guide() {
       </div>
 
       <div className={section}>
+        <h2 className="section-title">Agent Memory</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li><strong>Memory</strong> is LocalBotz's own local-first memory system: a SQLite store in the app data folder (<span className={code}>memory/memory.db</span>) with full-text search. Memories have a scope (user, team, agent:&lt;name&gt;, project:&lt;name&gt;), a kind (fact, preference, decision, person, project, task, lesson), tags and confidence.</li>
+          <li><strong>Recall</strong> injects the most relevant memories into agent/team system prompts before a run and shows which were used; toggle it globally in Memory settings or per agent in Team Chat. Pinned memories always ride along.</li>
+          <li><strong>Auto-capture</strong> (opt-in) extracts candidate memories from finished Team Chat runs with hub-cheap into a Review queue — nothing is saved until you approve, edit or reject it. MCP <span className={code}>memory_add</span> uses the same queue; <span className={code}>memory_forget</span> needs your explicit approval.</li>
+          <li><strong>Semantic search</strong> is optional: set an embedding model in Memory settings and vectors come from the hub <span className={code}>/v1/embeddings</span> route with your own provider key. Without it, search is local full-text and results say which method ranked them.</li>
+          <li>Secrets are refused at save time — keys and passwords belong in the secret store. Memories export/import as JSON (deduped by content hash) and ride inside the encrypted backup.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Skills &amp; design tools</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li>The <strong>Skills</strong> page installs skill packs and design tools from the <span className={code}>localbotz-skills</span> registry repository on GitHub (or a local folder with a <span className={code}>registry.json</span>) into the app data skills folder. Each entry is a folder with a <span className={code}>SKILL.md</span> / <span className={code}>DESIGN.md</span> (name, description, version, author frontmatter) plus optional templates and scripts.</li>
+          <li>Installs verify the registry SHA-256 checksum, reject path traversal and oversized folders, and only copy allowlisted file types. Registry sources are GitHub https URLs or a local folder — nothing else is fetched.</li>
+          <li>Scripts shipped with a skill are stored, never auto-run; running one asks for your approval and executes without a shell. Enable/disable, update and remove from the same page.</li>
+          <li>Agents use enabled skills when selected in Team Chat (instructions join the system prompt) or over MCP with <span className={code}>skills_list</span> / <span className={code}>skills_get</span>.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
+        <h2 className="section-title">Add from link</h2>
+        <ul className="list-disc space-y-1.5 pl-5 text-sm">
+          <li>Paste a YouTube, Facebook, GitHub or website link (or upload a file/zip): LocalBotz reads the transcript, README or page text, then drafts the skill or MCP tool in plain language — name, what it does, steps, tools, requirements, permissions, risks, source and licence.</li>
+          <li>Facebook only exposes title/description, and some videos have no captions — then the wizard honestly asks you to paste the description or transcript instead of guessing.</li>
+          <li>A safety scan flags dangerous commands, download-and-run, obfuscation and credential requests in plain words; blocked drafts cannot install until edited. MCP commands must be known runners (npx, uvx, python, node, docker).</li>
+          <li>Skills install into the skills folder and switch on. MCP tools install switched off: test the connection to list tools, then enable/disable/remove. Env keys are entered by you into secret fields and stored in the secret store — never taken from the page.</li>
+          <li>In Sessions or Team Chat, a message with a link plus "add this skill/MCP" shows a shortcut into the same wizard with the link prefilled.</li>
+        </ul>
+      </div>
+
+      <div className={section}>
         <h2 className="section-title">Team Chat, Canvas, Notebook, Backup</h2>
         <ul className="list-disc space-y-1.5 pl-5 text-sm">
           <li><strong>Team Chat</strong> runs 2–6 named agents (hub aliases or <span className={code}>engine:</span> local models) in parallel, review, relay or commander mode; <span className={code}>@name</span> mentions route a prompt to one agent. Broadcast compares answers side by side. Every run saves a local transcript with tokens/cost and exports Markdown. Agents only ever use official provider APIs with your keys, or local models — never pooled consumer accounts.</li>

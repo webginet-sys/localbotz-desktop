@@ -14,6 +14,9 @@ import GitAccounts from "./pages/GitAccounts";
 import TeamChat from "./pages/TeamChat";
 import Canvas from "./pages/Canvas";
 import Notebook from "./pages/Notebook";
+import Memory from "./pages/Memory";
+import Skills from "./pages/Skills";
+import AddFromLink from "./pages/AddFromLink";
 import BackupSafety from "./pages/BackupSafety";
 import VideoKit from "./pages/VideoKit";
 import YouTubeResearch from "./pages/YouTubeResearch";
@@ -36,6 +39,9 @@ function newTab(view: ViewId, settingsPage?: string, sessionId?: string): Tab {
     teamchat: "Team Chat",
     canvas: "Canvas",
     notebook: "Notebook",
+    memory: "Memory",
+    skills: "Skills",
+    addlink: "Add from link",
     backup: "Backup & Safety",
     gitaccounts: "Git Accounts",
     videokit: "Video Kit",
@@ -98,6 +104,15 @@ export default function App() {
   );
 
   // Load the license state on start.
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const view = (e as CustomEvent).detail as ViewId;
+      if (view) openView(view);
+    };
+    window.addEventListener("localbotz-open-view", handler);
+    return () => window.removeEventListener("localbotz-open-view", handler);
+  }, [openView]);
+
   useEffect(() => {
     let cancelled = false;
     loadLicenseState()
@@ -354,6 +369,15 @@ export default function App() {
           {activeTab.view === "canvas" && <Canvas readOnly={readOnly} />}
           {activeTab.view === "notebook" && (
             <Notebook readOnly={readOnly} />
+          )}
+          {activeTab.view === "memory" && (
+            <Memory readOnly={readOnly} />
+          )}
+          {activeTab.view === "skills" && (
+            <Skills readOnly={readOnly} />
+          )}
+          {activeTab.view === "addlink" && (
+            <AddFromLink readOnly={readOnly} />
           )}
           {activeTab.view === "backup" && (
             <BackupSafety readOnly={readOnly} />

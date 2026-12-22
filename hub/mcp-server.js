@@ -137,6 +137,81 @@ const TOOLS = [
     },
   },
   {
+    name: 'memory_search',
+    description: 'Search LocalBotz Agent Memory (local SQLite store on the user PC): facts, preferences, decisions, people, projects, tasks, lessons. Ranked by semantic embeddings when configured, else full-text search; the result names the method used.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'What to recall' },
+        scope: { type: 'string', description: 'Optional scope filter: user, team, agent:<name>, project:<name>' },
+        kind: { type: 'string', description: 'Optional kind filter: fact, preference, decision, person, project, task, lesson' },
+        limit: { type: 'number', description: 'Max results (default 10)' },
+      },
+      required: ['query'],
+    },
+  },
+  {
+    name: 'memory_add',
+    description: 'Propose a new memory. It goes to the user Review queue in LocalBotz Memory and is only saved when the user approves it — never saved silently. Secrets (keys/passwords/tokens) are refused.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        content: { type: 'string' },
+        scope: { type: 'string', description: 'user (default), team, agent:<name>, project:<name>' },
+        kind: { type: 'string', description: 'fact (default), preference, decision, person, project, task, lesson' },
+        tags: { type: 'array', items: { type: 'string' } },
+        confidence: { type: 'number', description: '0-1 (default 0.7)' },
+      },
+      required: ['title', 'content'],
+    },
+  },
+  {
+    name: 'memory_list',
+    description: 'List LocalBotz Agent Memories, newest/pinned first, with optional scope/kind filters.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        scope: { type: 'string' },
+        kind: { type: 'string' },
+        limit: { type: 'number', description: 'Max results (default 50)' },
+      },
+    },
+  },
+  {
+    name: 'memory_forget',
+    description: 'Permanently delete a memory by id. Approval-gated: without approved=true it only reports what would be deleted; ask the user first, then call again with approved=true.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Memory id from memory_search/memory_list' },
+        approved: { type: 'boolean', description: 'True only after the user approved forgetting' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'skills_list',
+    description: 'List enabled LocalBotz skills and design tools installed from the skills registry (name, description, version, type).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        enabled_only: { type: 'boolean', description: 'Default true; false lists disabled skills too' },
+      },
+    },
+  },
+  {
+    name: 'skills_get',
+    description: 'Get one installed LocalBotz skill/design tool with its full SKILL.md/DESIGN.md instructions to follow.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string', description: 'Skill name from skills_list' },
+      },
+      required: ['name'],
+    },
+  },
+  {
     name: 'youtube_transcript',
     description: 'Transcript of a video from its public caption track (no API key needed). Errors clearly when captions are disabled/none exist.',
     inputSchema: {
@@ -176,7 +251,7 @@ async function hubFetch(path, { method = 'GET', body, auth = true } = {}) {
 // surface a clear, actionable error when the sidecar or key is missing.
 async function sidecarFetch(path, body) {
   if (!SIDECAR_TOKEN) {
-    throw new Error('LOCALBOTZ_SIDECAR_TOKEN env var is not set, so the youtube_* tools cannot reach the LocalBotz sidecar. Start LocalBotz and pass its per-launch sidecar token (LOCALBOTZ_SIDECAR_URL defaults to http://127.0.0.1:18721).');
+    throw new Error('LOCALBOTZ_SIDECAR_TOKEN env var is not set, so the youtube_*/memory_* tools cannot reach the LocalBotz sidecar. Start LocalBotz and pass its per-launch sidecar token (LOCALBOTZ_SIDECAR_URL defaults to http://127.0.0.1:18721).');
   }
   let r;
   try {
@@ -284,6 +359,40 @@ async function callTool(name, args = {}) {
       const lines = (data.videos || []).slice(0, 15)
         .map((v) => `${v.views} views  ${v.title} (${v.channel_title})`).join('\n');
       return { text: `Trending in ${data.region}:\n${lines}`, data };
+    }
+    case 'memory_search':
+    case 'memory_add':
+    case 'memory_list':
+    case 'memory_forget': {
+      // Agent Memory lives in the LocalBotz sidecar (local SQLite).
+      const data = await sidecarFetch('/memory/mcp', { tool: name, args });
+      let text;
+      if (name === 'memory_search') {
+        text = (data.results || []).length
+          ? `Method: ${data.method}\n` + data.results.map((m) => `- [${m.kind}/${m.scope}] ${m.title}: ${m.content} (id ${m.id})`).join('\n')
+          : 'No memories match.';
+      } else if (name === 'memory_list') {
+        text = (data.memories || []).length
+          ? data.memories.map((m) => `- [${m.kind}/${m.scope}] ${m.title} (id ${m.id})`).join('\n')
+          : 'No memories stored yet.';
+      } else if (name === 'memory_add') {
+        text = data.note || JSON.stringify(data, null, 2);
+      } else {
+        text = data.needs_approval
+          ? `${data.note}\nWould delete: [${data.memory.kind}/${data.memory.scope}] ${data.memory.title}: ${data.memory.content}`
+          : (data.deleted ? `Forgotten (id ${data.id}).` : 'Nothing deleted.');
+      }
+      return { text, data };
+    }
+    case 'skills_list':
+    case 'skills_get': {
+      const data = await sidecarFetch('/skills-manager/mcp', { tool: name, args });
+      const text = name === 'skills_list'
+        ? ((data.skills || []).length
+          ? data.skills.map((sk) => `- ${sk.name} v${sk.version} (${sk.type}): ${sk.description}`).join('\n')
+          : 'No enabled skills installed.')
+        : (data.content || JSON.stringify(data, null, 2));
+      return { text, data };
     }
     case 'youtube_transcript': {
       if (!args.video) throw new Error('video is required (YouTube URL or video id).');

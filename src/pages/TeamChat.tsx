@@ -9,6 +9,8 @@ import {
   type TeamTranscript,
   type TranscriptSummary,
 } from "../lib/multiagent";
+import { skillsManager, type InstalledSkill } from "../lib/skillsManager";
+import { detectAddFromLink, openAddFromLink } from "../lib/addFromLink";
 
 /** Team Chat — run 2–6 agents on one prompt and compare / chain /
  * review their answers. Agents run on your own official provider API
@@ -51,7 +53,7 @@ interface AgentDraft extends TeamAgent {
 }
 
 const draft = (name: string, role: string, model: string): AgentDraft => ({
-  name, role, model,
+  name, role, model, use_memory: true,
   customRole: !ROLES.includes(role),
   customModel: !MODELS.some((m) => m.id === model),
 });
@@ -80,6 +82,16 @@ function MessageCard({ m }: { m: TeamMessage }) {
         {m.provider ? ` · via ${m.provider}` : ""}
         {` · ${(m.tokens ?? 0).toLocaleString()} tokens · ${fmtCost(m.cost_usd)}`}
       </div>
+      {m.skills_used && m.skills_used.length > 0 && (
+        <p className="mt-1 text-xs text-teal-700 dark:text-teal-300">
+          🧩 Skills: {m.skills_used.join(", ")}
+        </p>
+      )}
+      {m.memories_used && m.memories_used.length > 0 && (
+        <p className="mt-1 text-xs text-teal-700 dark:text-teal-300">
+          🧠 Recalled: {m.memories_used.map((x) => x.title).join(", ")}
+        </p>
+      )}
       {m.error ? (
         <p className="mt-3 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800 dark:bg-red-950 dark:text-red-100">
           {m.error}
@@ -104,6 +116,8 @@ export default function TeamChat({ readOnly }: { readOnly: boolean }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [availableSkills, setAvailableSkills] = useState<InstalledSkill[]>([]);
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
 
   const refreshSaved = useCallback(async () => {
@@ -116,6 +130,13 @@ export default function TeamChat({ readOnly }: { readOnly: boolean }) {
   }, []);
 
   useEffect(() => { void refreshSaved(); }, [refreshSaved]);
+
+  useEffect(() => {
+    void skillsManager.installed()
+      .then((r) => setAvailableSkills(
+        (r.skills ?? []).filter((sk) => sk.enabled)))
+      .catch(() => setAvailableSkills([]));
+  }, []);
 
   const patchAgent = (i: number, patch: Partial<AgentDraft>) =>
     setAgents((prev) => prev.map((a, j) => (j === i ? { ...a, ...patch } : a)));
@@ -145,6 +166,8 @@ export default function TeamChat({ readOnly }: { readOnly: boolean }) {
       name: a.name.trim(),
       role: a.role.trim() || "Assistant",
       model: a.model.trim() || "hub-fast",
+      use_memory: a.use_memory !== false,
+      skills: selectedSkills,
     }));
     if (specs.some((a) => !a.name)) { setError("Every agent needs a name."); return; }
     if (new Set(specs.map((a) => a.name.toLowerCase())).size !== specs.length) {
@@ -297,9 +320,39 @@ export default function TeamChat({ readOnly }: { readOnly: boolean }) {
                   placeholder="e.g. gpt-5-mini or engine:my-model" disabled={readOnly}
                   onChange={(e) => patchAgent(i, { model: e.target.value })} />
               )}
+              <label className="mt-2 flex items-center gap-2 text-xs text-gray-500">
+                <input type="checkbox" checked={a.use_memory !== false}
+                  disabled={readOnly}
+                  onChange={(e) => patchAgent(i, { use_memory: e.target.checked })} />
+                Use Agent Memory recall
+              </label>
             </div>
           ))}
         </div>
+
+        {availableSkills.length > 0 && (
+          <>
+            <h2 className="section-title mt-5">Skills for this run</h2>
+            <div className="mt-2 flex flex-wrap gap-3">
+              {availableSkills.map((sk) => (
+                <label key={sk.name}
+                  className="flex items-center gap-1.5 text-sm">
+                  <input type="checkbox" disabled={readOnly}
+                    checked={selectedSkills.includes(sk.name)}
+                    onChange={(e) => setSelectedSkills((prev) =>
+                      e.target.checked
+                        ? [...prev, sk.name]
+                        : prev.filter((n) => n !== sk.name))} />
+                  {sk.type === "design" ? "🎨" : "🧩"} {sk.name}
+                </label>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-gray-500">
+              Selected skill instructions are added to every agent's
+              system prompt for this run.
+            </p>
+          </>
+        )}
 
         <h2 className="section-title mt-5">Mode</h2>
         <div className="mt-2 flex flex-wrap gap-2">
@@ -316,6 +369,16 @@ export default function TeamChat({ readOnly }: { readOnly: boolean }) {
         </p>
 
         <h2 className="section-title mt-5">Prompt</h2>
+        {detectAddFromLink(prompt) && (
+          <p className="mt-2 rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900 dark:bg-teal-950 dark:text-teal-100">
+            🔗 Looks like you want to add a skill or tool from that
+            link.{" "}
+            <button className="font-semibold underline"
+              onClick={() => openAddFromLink(detectAddFromLink(prompt)!)}>
+              Open the Add-from-link wizard →
+            </button>
+          </p>
+        )}
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <span className="text-xs text-gray-500">
             Tip: @mention an agent to address it directly —

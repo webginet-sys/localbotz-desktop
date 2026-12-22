@@ -24,6 +24,15 @@ export interface TeamAgent {
   name: string;
   role: string;
   model: string;
+  use_memory?: boolean;
+  skills?: string[];
+}
+
+export interface MemoryUsed {
+  id: string;
+  title: string;
+  kind: string;
+  scope: string;
 }
 
 export interface TeamMessage {
@@ -36,6 +45,8 @@ export interface TeamMessage {
   cost_usd: number;
   provider: string;
   error: string | null;
+  memories_used?: MemoryUsed[];
+  skills_used?: string[];
 }
 
 export interface TeamTotals {

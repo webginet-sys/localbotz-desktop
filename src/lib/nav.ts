@@ -11,6 +11,9 @@ export type ViewId =
   | "teamchat"
   | "canvas"
   | "notebook"
+  | "memory"
+  | "skills"
+  | "addlink"
   | "backup"
   | "gitaccounts"
   | "videokit"
@@ -40,6 +43,9 @@ export const NAV_ITEMS: { id: ViewId; label: string; icon: string }[] = [
   { id: "teamchat", label: "Team Chat", icon: "👥" },
   { id: "canvas", label: "Canvas", icon: "🧩" },
   { id: "notebook", label: "Notebook", icon: "📓" },
+  { id: "memory", label: "Memory", icon: "🧠" },
+  { id: "skills", label: "Skills", icon: "🧩" },
+  { id: "addlink", label: "Add from link", icon: "🔗" },
   { id: "backup", label: "Backup & Safety", icon: "🛡️" },
   { id: "gitaccounts", label: "Git Accounts", icon: "🔀" },
   { id: "videokit", label: "Video Kit", icon: "🎬" },

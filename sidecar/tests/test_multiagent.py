@@ -71,7 +71,8 @@ def test_aes_gcm_tamper_rejected():
 def test_validate_agents(store):
     cleaned = store.validate_agents(
         [{"name": " Ada ", "role": " Lead "}, {"name": "Ben"}])
-    assert cleaned[0] == {"name": "Ada", "role": "Lead", "model": "hub-fast"}
+    assert cleaned[0] == {"name": "Ada", "role": "Lead", "model": "hub-fast",
+                          "use_memory": True, "skills": []}
     assert cleaned[1]["model"] == "hub-fast"
     with pytest.raises(MultiAgentError):
         store.validate_agents([{"name": "Ada"}, {"name": "ada"}])

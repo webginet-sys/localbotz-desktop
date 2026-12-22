@@ -305,7 +305,8 @@ class MultiAgentStore:
 
     def __init__(self, data_dir: Path, sidecar=None, chat_fn=None,
                  tool_fn=None, config_provider=None, config_applier=None,
-                 vault_provider=None):
+                 vault_provider=None, memory_provider=None,
+                 skills_provider=None):
         # Tolerate MultiAgentStore(dir, chat_fn) positional use.
         if callable(sidecar) and chat_fn is None:
             chat_fn, sidecar = sidecar, None
@@ -317,6 +318,11 @@ class MultiAgentStore:
         self.config_provider = config_provider
         self.config_applier = config_applier
         self.vault_provider = vault_provider
+        # Agent Memory hook: callable returning a MemoryStore (or the
+        # store itself). Recall + auto-capture + backup use it when
+        # present; everything works without it.
+        self.memory_provider = memory_provider
+        self.skills_provider = skills_provider
         self._lock = threading.RLock()
 
     # -- storage helpers -------------------------------------------------
@@ -401,6 +407,9 @@ class MultiAgentStore:
                         or "Assistant",
                 "model": str(raw.get("model") or "hub-fast").strip()[:200]
                          or "hub-fast",
+                "use_memory": raw.get("use_memory") is not False,
+                "skills": [str(x)[:64] for x in raw.get("skills") or []
+                           if str(x).strip()][:8],
             })
         return cleaned
 
@@ -430,18 +439,57 @@ class MultiAgentStore:
             from . import hub_client  # type: ignore
         return hub_client.chat_once(self.sidecar, model, messages)
 
+    def _memory(self):
+        if self.memory_provider is None:
+            return None
+        try:
+            return self.memory_provider() \
+                if callable(self.memory_provider) \
+                else self.memory_provider
+        except Exception:
+            return None
+
     def _chat(self, agent: dict, user_text: str, kind: str,
               system_extra: str = "") -> dict:
         """One agent turn; failures land in the entry, never crash a run."""
         system = (f"You are {agent['name']}, {agent['role']}, one member "
                   "of a LocalBotz agent team. Answer helpfully and "
                   "concisely." + (f" {system_extra}" if system_extra else ""))
+        memories_used = []
+        memory = self._memory()
+        if memory is not None and agent.get("use_memory") is not False:
+            try:
+                recalled = memory.recall(
+                    user_text,
+                    scopes=["user", "team", f"agent:{agent['name']}"])
+                if recalled.get("prompt_block"):
+                    system += "\n\n" + recalled["prompt_block"]
+                    memories_used = [{
+                        "id": m["id"], "title": m["title"],
+                        "kind": m["kind"], "scope": m["scope"],
+                    } for m in recalled["memories"]]
+            except Exception:
+                memories_used = []  # recall must never break a run
+        skills_used = []
+        if self.skills_provider is not None and agent.get("skills"):
+            try:
+                manager = self.skills_provider() \
+                    if callable(self.skills_provider) \
+                    else self.skills_provider
+                block = manager.skills_prompt(agent["skills"])
+                if block:
+                    system += "\n\n" + block
+                    skills_used = list(agent["skills"])
+            except Exception:
+                skills_used = []  # skills must never break a run
         messages = [{"role": "system", "content": system},
                     {"role": "user", "content": user_text}]
         entry = {"agent": agent["name"], "role": agent["role"],
                  "model": agent["model"], "kind": kind, "text": "",
                  "tokens": 0, "cost_usd": None, "provider": "",
-                 "error": None, "ts": _now_iso()}
+                 "error": None, "ts": _now_iso(),
+                 "memories_used": memories_used,
+                 "skills_used": skills_used}
         try:
             fn = self.chat_fn or self._default_chat
             result = fn(agent, messages) or {}
@@ -629,6 +677,19 @@ class MultiAgentStore:
                 all_t.append(transcript)
                 self._write_json("transcripts.json",
                                  all_t[-MAX_TRANSCRIPTS:])
+            # Auto-capture (opt-in): candidates wait in the Memory
+            # Review queue; nothing is saved without approval.
+            memory = self._memory()
+            if memory is not None:
+                try:
+                    text = transcript_markdown(transcript)
+                    captured = memory.capture_transcript(
+                        text, source="chat", scope="team")
+                    if captured.get("queued"):
+                        transcript["memory_candidates_queued"] = \
+                            captured["queued"]
+                except Exception:
+                    pass  # capture must never break a finished run
         return {"transcript": transcript,
                 "markdown": transcript_markdown(transcript)}
 
@@ -1025,7 +1086,11 @@ class MultiAgentStore:
             "created_at": _now_iso(), "includes_vault": includes_vault,
             "counts": {"transcripts": len(self._transcripts()),
                        "notes": len(self._notes()),
-                       "workflows": len(self._workflows())},
+                       "workflows": len(self._workflows()),
+                       "memories": len(
+                           (self._memory().backup_payload()
+                            if self._memory() else {})
+                           .get("memories") or [])},
             "lan_sync": ("Transfer this file over your LAN or USB. There "
                          "is no cloud relay. A QR code can only carry the "
                          "filename and checksum, never the backup data."),
@@ -1037,6 +1102,10 @@ class MultiAgentStore:
             "transcripts": self._transcripts(),
             "notebook": self._notes(),
             "workflows": self._workflows(),
+            # Agent Memory rides along (secrets are refused at save
+            # time, so memories are safe to back up encrypted).
+            "memories": (self._memory().backup_payload()
+                         if self._memory() else None),
         }
         if includes_vault:
             payload["vault"] = vault
@@ -1136,6 +1205,21 @@ class MultiAgentStore:
                     json.dumps(_scrub_secrets(profiles),
                                ensure_ascii=False, indent=1))
                 imported.append("git profiles")
+        memories_payload = payload.get("memories")
+        if memories_payload:
+            memory = self._memory()
+            if memory is not None:
+                try:
+                    restored = memory.restore_backup_payload(
+                        memories_payload)
+                    imported.append(
+                        f"memories ({restored.get('imported', 0)} new)")
+                except Exception as e:
+                    warnings.append(f"Memories were not restored ({e}).")
+            else:
+                warnings.append(
+                    "Memories were in the backup but Agent Memory is "
+                    "not available here.")
         config = payload.get("config")
         if config:
             if self.config_applier is not None:

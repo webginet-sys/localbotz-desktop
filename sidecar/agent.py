@@ -297,6 +297,27 @@ class RunManager:
         if instructions:
             transcript.append({"role": "system", "content": instructions[:4000]})
         session = sidecar.get_session(run["session_id"]) or {"messages": []}
+        # Agent Memory recall: inject relevant memories into the
+        # system prompt and record which ones were used on the run.
+        run["memories_used"] = []
+        try:
+            last_user = next(
+                (str(m.get("content") or "")
+                 for m in reversed(session.get("messages") or [])
+                 if m.get("role") == "user"), "")
+            if last_user and hasattr(sidecar, "agent_memory"):
+                recalled = sidecar.agent_memory().recall(
+                    last_user, scopes=["user", "team"])
+                if recalled.get("prompt_block"):
+                    transcript.append({
+                        "role": "system",
+                        "content": recalled["prompt_block"][:4000]})
+                    run["memories_used"] = [{
+                        "id": m["id"], "title": m["title"],
+                        "kind": m["kind"], "scope": m["scope"],
+                    } for m in recalled["memories"]]
+        except Exception:
+            run["memories_used"] = []  # recall never breaks a run
         messages = session.get("messages") or []
         # System messages (a bot's standing instructions, a continued
         # session's summary) always reach the model, even in a chat
