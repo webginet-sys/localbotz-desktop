@@ -1,12 +1,10 @@
-<!-- Profile README for github.com/webginet-sys — copy into a repo named
-     webginet-sys/webginet-sys as README.md to show on the profile. -->
-
 # Webginet Enterprise Private Limited
 
 🌐 **[www.webginet.com](https://www.webginet.com)**
 
-We build practical AI software that runs where your work happens — on your
-own computer, under your control.
+We are the **Webginet Team** at Webginet Enterprise Private
+Limited. We build practical AI software that runs where your work
+happens — on your own computer, under your control.
 
 ## Products
 
@@ -27,7 +25,7 @@ official APIs and local models only.
 
 ## What we care about
 - **Local-first & private** — your data stays on your machine
-- **Honest costs** — free local inference, budgets on every cloud key
+- **Transparent costs** — free local inference, budgets on every cloud key
 - **Real workflows** — coding, office and video teams, not demos
 
 ## Links
@@ -36,4 +34,4 @@ official APIs and local models only.
 - ⭐ Start here: [LocalBotz Desktop](https://github.com/webginet-sys/localbotz-desktop)
 
 ---
-© Webginet Enterprise Private Limited · [www.webginet.com](https://www.webginet.com)
+Built by the Webginet Team at Webginet Enterprise Private Limited · [www.webginet.com](https://www.webginet.com)

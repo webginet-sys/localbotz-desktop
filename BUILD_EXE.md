@@ -1,49 +1,33 @@
-# Get the Windows .exe — LocalBotz-Setup.exe
+# Building the Windows installer
 
-The installer is built by GitHub Actions on a Windows runner
-(`.github/workflows/build-windows.yml`). One push (or one manual
-run) produces a downloadable **LocalBotz-Setup.exe** (NSIS) plus an
-MSI. Nothing to install on your PC for options A and B.
+`LocalBotz-Setup.exe` (NSIS) and the MSI package are built on GitHub
+Actions Windows runners by `.github/workflows/build-windows.yml`.
+The workflow runs on pushes to `main` and `creator-hub-merge`, and can
+also be started manually from the Actions tab (**Run workflow**).
 
-What the workflow does: checkout → Node 20 + Python 3.11 + Rust →
-PyInstaller sidecar (`localbotz_sidecar-x86_64-pc-windows-msvc.exe`)
-→ downloads the official Node.js runtime into `node-runtime\`
-(checksum-verified; this is what runs Creator Hub inside the app,
-so customers do **not** need Node installed) → hub tests →
-frontend build → `tauri build` NSIS+MSI → uploads artifact
-**LocalBotz-Windows-Installer** containing `LocalBotz-Setup.exe`.
+## Pipeline
 
-## Option A — Muse pushes for you (easiest)
+1. Check out the repository.
+2. Install Node.js 20, Python 3.11 and the stable Rust toolchain.
+3. Build the Python sidecar with PyInstaller
+   (`localbotz_sidecar-x86_64-pc-windows-msvc.exe`).
+4. Fetch the official Node.js runtime into `node-runtime\`
+   (SHA-256 verified). The runtime ships inside the installer and
+   hosts the Creator Hub service, so end users do not need Node.js
+   installed.
+5. Run the Creator Hub test suite and the frontend build.
+6. Build the Tauri application (`tauri build --bundles nsis,msi`).
+7. Upload the **LocalBotz-Windows-Installer** artifact containing
+   `LocalBotz-Setup.exe` and the MSI.
 
-1. In Muse: **Settings → Connectors → GitHub → enable write
-   access** (currently read-only: push fails with 403).
-2. Tell Muse "done". Muse pushes branch `creator-hub-merge`,
-   opens the pull request, and the workflow runs automatically.
-3. GitHub repo → **Actions** tab → latest "Build Windows
-   installer (.exe)" run → **Artifacts** → download
-   `LocalBotz-Windows-Installer`, unzip, run `LocalBotz-Setup.exe`.
+Download the artifact from the workflow run page under **Artifacts**,
+extract it, and run `LocalBotz-Setup.exe`. Published builds are also
+attached to GitHub Releases.
 
-## Option B — Upload it yourself on GitHub (no tools needed)
+## Local build (Windows)
 
-1. Unzip `localbotz-merged-phase1.zip` on your PC.
-2. Open https://github.com/webginet-sys/localbotz-desktop →
-   **Add file → Upload files** → drag the whole unzipped folder
-   contents in (including the hidden `.github` folder — if your
-   file manager hides it, drag `.github/workflows/build-windows.yml`
-   separately via "Create new file" with that exact path) →
-   **Commit changes**.
-   - Tip: commit to a new branch `creator-hub-merge` if GitHub
-     offers it, so `main` stays untouched until you review.
-3. **Actions** tab → "Build Windows installer (.exe)" →
-   **Run workflow** (or it already ran on your push).
-4. When green: open the run → **Artifacts** →
-   `LocalBotz-Windows-Installer` → unzip → `LocalBotz-Setup.exe`.
-
-## Option C — Build on your OMEN
-
-Install once: Node.js 20 LTS, Python 3.11, Rust (rustup, MSVC
-toolchain), Visual Studio Build Tools (C++ workload). Then in
-PowerShell inside the repo:
+Prerequisites: Node.js 20 LTS, Python 3.11, Rust (rustup, MSVC
+toolchain) and Visual Studio Build Tools with the C++ workload.
 
 ```powershell
 npm ci
@@ -53,31 +37,27 @@ python -m pip install pyinstaller
 npx tauri build --bundles nsis,msi
 ```
 
-Output: `src-tauri\target\release\bundle\nsis\LocalBotz_2.0.0_x64-setup.exe`
-(rename to `LocalBotz-Setup.exe` if you like) and `...\msi\*.msi`.
+Output: `src-tauri\target\release\bundle\nsis\` and
+`src-tauri\target\release\bundle\msi\`.
 
-## First install: SmartScreen warning (expected)
+## Code signing
 
-The exe is **unsigned** until a code-signing certificate is added,
-so Windows shows "Windows protected your PC". Click
-**More info → Run anyway**. This is normal for unsigned apps; it
-does not mean the file is broken.
+Release builds are signed when the repository secrets
+`WINDOWS_PFX_BASE64` and `WINDOWS_PFX_PASSWORD` are configured
+(Settings → Secrets and variables → Actions). The workflow signs
+`LocalBotz-Setup.exe` with `signtool` and a DigiCert timestamp.
+Never commit a `.pfx` file or its password to the repository.
 
-To sign later: buy an OV/EV code-signing certificate (or Azure
-Trusted Signing), export a `.pfx`, and add repo secrets
-`WINDOWS_PFX_BASE64` (base64 of the .pfx) and
-`WINDOWS_PFX_PASSWORD` under GitHub → Settings → Secrets and
-variables → Actions. The workflow then signs
-`LocalBotz-Setup.exe` automatically. Never commit the .pfx or
-password to the repo.
+Unsigned development builds trigger the Windows SmartScreen prompt
+("Windows protected your PC"). Choose **More info → Run anyway** to
+install a build you produced or downloaded from this repository's
+Actions/Releases.
 
-## Honest status
+## Notes
 
-- Frontend build and Creator Hub tests pass locally (Linux).
-- The Windows compile itself (Rust/Tauri/PyInstaller on
-  `windows-latest`) has not run yet — the first Actions run is
-  the real test. If a step fails, send Muse the red step's log
-  and it gets fixed; nothing here is faked.
-- Customers need nothing pre-installed: sidecar and Node runtime
-  are inside the installer. Local models download on first use
+- End users need nothing pre-installed: the Python sidecar and the
+  Node.js runtime are bundled. Local models download on first use
   from the Models page.
+- If a workflow step fails, open the failed step in the run log;
+  the failing command and its output are shown there. Fixes land as
+  normal commits on the branch, which re-triggers the build.

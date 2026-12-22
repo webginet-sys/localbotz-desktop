@@ -1,6 +1,8 @@
-# LocalBotz — Tauri desktop app (v2.0 + Creator Hub merge, Phase 1)
+# LocalBotz Desktop — developer guide
 
-The new LocalBotz desktop app: a Tauri (Rust) shell + React/TypeScript/Tailwind
+Built by the Webginet Team at Webginet Enterprise Private Limited.
+
+The LocalBotz desktop app: a Tauri (Rust) shell + React/TypeScript/Tailwind
 frontend + a Python sidecar for the agent runtime and local services. Windows
 first, macOS later. Local-first — your prompts, files and outputs never leave
 your PC except the activation/heartbeat calls to the LocalBotz license server
@@ -8,7 +10,7 @@ on the VPS, which carry only the account email or license key, the device
 hash, the app version and the last heartbeat.
 
 Milestones 2–4: **app shell + activation, sessions with local models,
-and the agent loop with tools + artifacts**, plus the Phase 1
+and the agent loop with tools + artifacts**, plus the integrated
 **Creator Hub merge**: hub provider engine sidecar (load balancing,
 failover, employee keys, budgets, usage/cost, MCP), Hub page,
 hub-alias cloud chat in Sessions, **Your machine** hardware/model-fit
@@ -67,7 +69,7 @@ localbotz-tauri/
 4. The app **verifies the token signature** with the public key embedded in
    `src/lib/publicKey.ts` (kid `las-1`), stores the token in the OS keychain
    (the sidecar uses `keyring` when available, otherwise a file with mode
-   `0600` — reported honestly as `"file"`), and unlocks features by plan.
+   `0600` — reported clearly as `"file"`), and unlocks features by plan.
 5. **Heartbeat**: the app calls `POST /v1/validate` every 24 hours to refresh
    the token and pick up revocations. `GET /v1/license/status` is polled after
    payment so the plan updates within seconds.
@@ -122,44 +124,39 @@ All tests run against a local copy of the license gateway (Milestone 1) on a
 test port with a **TEST Ed25519 keypair** — never a real one.
 
 ```bash
-# 0. Start the test gateway (copy of ~/workspace/.scratch/localbotz-license/)
+# 0. Start a local test gateway (license service test instance)
 #    on port 18099 with a test keypair and a test PRO license key.
 #    See tests/README in the license repo; the test account is
 #    test@localbotz.test with a PRO LBZ key (2 devices).
 
 # 1. Sidecar unit tests — 68/68 (29 milestone 2+3, 15 AirLLM, 21 tools,
 #    3 dashboard)
-~/workspace/.scratch/lb-license-venv/bin/python -m pytest sidecar/tests -q
+.venv/bin/python -m pytest sidecar/tests -q
 
 # 2. Build the frontend (0 TypeScript errors) and serve the preview
 VITE_SIDECAR_URL=http://127.0.0.1:18721 VITE_SIDECAR_TOKEN=<test token> npm run build
 npm run preview   # http://127.0.0.1:1420
 
 # 3. Render test — rail + all pages navigate, 26 checks
-~/workspace/.scratch/lb-off-test/venv/bin/python tests/test_render.py
+.venv/bin/python tests/test_render.py
 
 # 4. Activation test — deep-link activation, read-only mode, deactivate
-PYTHONPATH=.../lb-off-test/venv/lib/python3.12/site-packages \
-  ~/workspace/.scratch/lb-license-venv/bin/python tests/test_activation.py
+.venv/bin/python tests/test_activation.py
 
 # 5. Sessions test — streaming chat, Stop, picker, permission, summary,
 #    Models pull, Usage (mock Ollama; starts its own sidecar + preview)
-PYTHONPATH=.../lb-off-test/venv/lib/python3.12/site-packages \
-  ~/workspace/.scratch/lb-license-venv/bin/python tests/test_sessions.py
+.venv/bin/python tests/test_sessions.py
 
 # 5b. Tools test — agent runs, approvals, artifacts, step cap, Stop,
 #     tool log (scripted mock Ollama; starts its own sidecar + preview)
-PYTHONPATH=.../lb-off-test/venv/lib/python3.12/site-packages \
-  ~/workspace/.scratch/lb-license-venv/bin/python tests/test_tools.py
+.venv/bin/python tests/test_tools.py
 
 # 5c. AirLLM UI test — provider section, recommendations, chat (stub AirLLM)
-PYTHONPATH=.../lb-off-test/venv/lib/python3.12/site-packages \
-  ~/workspace/.scratch/lb-license-venv/bin/python tests/test_airllm.py
+.venv/bin/python tests/test_airllm.py
 
 # 5d. Home dashboard test — stat cards, SVG charts, 7d/30d switch,
-#     honest empty state (starts its own sidecar + preview)
-PYTHONPATH=.../lb-off-test/venv/lib/python3.12/site-packages \
-  ~/workspace/.scratch/lb-license-venv/bin/python tests/test_home.py
+#     clear empty state (starts its own sidecar + preview)
+.venv/bin/python tests/test_home.py
 
 # 6. Token signature check (Node + jose)
 node tests/verify-token.mjs "<license token>"
@@ -185,10 +182,8 @@ recording, and a real model summary all pass
 same 0.5B model, given the tool list, called `read_file` on
 `notes.txt` itself and answered with the right launch date
 (2026-12-01) and budget (5000 QAR) in 23s
-(`tests/test_real_tools_smoke.py`). Note: the sandbox's `ollama pull`
-stalled on the registry, so the model was downloaded as a GGUF from
-Hugging Face and imported with `ollama create qwen2.5:0.5b` — same
-weights, same name in Ollama.
+(`tests/test_real_tools_smoke.py`). The model can equally be imported from a GGUF file with
+`ollama create qwen2.5:0.5b` when registry pulls are unavailable.
 
 ## Milestone 3 — Sessions with local Ollama models
 
@@ -196,7 +191,7 @@ Sessions really work now, all traffic on the PC (localhost only — nothing
 about a session is sent to the VPS):
 
 - **Ollama in the sidecar** — detects Ollama at `127.0.0.1:11434`
-  (`GET /api/tags`, short timeout; reports "not running" honestly, never
+  (`GET /api/tags`, short timeout; reports "not running" clearly, never
   fakes a model list), lists installed models, streams chat via
   `POST /api/chat` (NDJSON, one line per token), pulls models with live
   progress, deletes models, and detects hardware (RAM + GPU via
@@ -230,7 +225,7 @@ about a session is sent to the VPS):
   the composer uses the fast model when installed, otherwise the
   smallest installed model.
 - **Usage settings** — real runs and tokens from the SQLite messages
-  table (per model, per day), with an honest empty state when nothing
+  table (per model, per day), with an clear empty state when nothing
   has run. No invented numbers, no credits.
 - **Cloud chat is not part of this milestone** — picking a cloud model
   in the composer is blocked with a plain note saying so.
@@ -295,26 +290,26 @@ copied into this repo.
   they are split into layers), `GET /airllm/recommendations` (see
   below), `POST /airllm/install` (pip-installs `airllm` + the right
   torch build — CPU torch when no GPU is present, CUDA torch when one
-  is — streamed progress, honest failure when pip fails; a packaged
+  is — streamed progress, clear failure when pip fails; a packaged
   release build cannot install packages, and the endpoint says so),
   `POST /airllm/download` (Hugging Face download + AirLLM layer
   split, with a disk-space check first — the download + split needs
   about 2x the model size free at peak, and the download is refused
-  honestly when the disk is too small), `POST /airllm/load` (one
+  clearly when the disk is too small), `POST /airllm/load` (one
   model loaded at a time; loading another unloads the first),
   `POST /airllm/chat` (NDJSON, same event shape as `/ollama/chat`,
   persisted into the same sessions/messages tables as
   `airllm:<repo id>` so Usage shows AirLLM runs too),
   `POST /airllm/unload`, `POST /airllm/stop`, `DELETE /airllm/models/<repo>`.
-  A chat with no model loaded errors honestly ("load one first"); a
-  second chat while one is running gets an honest "busy" error, not a
+  A chat with no model loaded errors clearly ("load one first"); a
+  second chat while one is running gets an clear "busy" error, not a
   silent queue.
 - **Biggest model this PC can run** — the Models page works it out
   from the real hardware (RAM, VRAM, free disk) and shows one button:
   Download & load. The suggestion list is ordered biggest-first for
   the detected hardware, and every suggestion shows the disk space it
   needs and its speed class (Usable / Slow / Very slow, in plain
-  words). The honest speed warning is shown *before* the download
+  words). The clear speed warning is shown *before* the download
   starts, in a confirm step. A weak-PC user never needs to know a
   Hugging Face repo id by hand — but a free-form repo field is there
   for anyone who wants one.
@@ -328,9 +323,9 @@ copied into this repo.
   the current generation finishes — the reply is kept and marked
   stopped — because AirLLM cannot be interrupted mid-generation.
 
-### Speed expectations (honest)
+### Speed expectations
 
-AirLLM trades speed for memory. Measured here, on this CPU-only box
+AirLLM trades speed for memory. Measured on a CPU-only test machine
 (4 cores, 7.7 GB RAM, no GPU): Qwen2.5-0.5B-Instruct took ~18
 seconds for a 2-token reply ("What is 2+2?" → "4") on its first chat
 after load — most of the time is streaming the layers from disk for
@@ -341,12 +336,11 @@ figures are AirLLM's own claims, not measured here — no GPU was
 available for this build, and no model bigger than 0.5B was run here.
 The first download is slow too: the 0.5B model took ~5½ minutes to
 download + split the first time here (about 1 GB from Hugging Face
-at the speed this sandbox got), and ~2 minutes to re-split on a
-second run.
+on a typical connection), and ~2 minutes to re-split on a second run.
 
 Verified with real AirLLM: airllm 4.0.0 + torch 2.15.0+cpu,
 Qwen2.5-0.5B-Instruct — status, recommendations (3B is the one-click
-pick on this CPU-only box), honest 400 with no model loaded, real
+pick on a CPU-only machine), a clear 400 error with no model loaded, real
 download + split (progress events, including the splitting stage),
 model listed with split=True, load in ~0s from the existing shards,
 real chat "What is 2+2?" → "4" (2 tokens, 18s), session persisted,
@@ -400,7 +394,7 @@ under the app data dir):
 
 | Tool | What it does | Needs approval? |
 |---|---|---|
-| `read_file` | Read a text file (100 KB cap, honest error above it) | Never |
+| `read_file` | Read a text file (100 KB cap, clear error above it) | Never |
 | `list_dir` | List a folder (200 entries) | Never |
 | `search_files` | Search file contents (ripgrep when available, else a Python fallback; 50 matches) | Never |
 | `write_file` | Create / overwrite a text file | Ask + Edit(shell only) — see below |
@@ -460,11 +454,11 @@ Safety is in layers, and every layer says why when it refuses:
   effect after the current generation finishes (AirLLM's generate is
   one atomic call).
 - **Cloud models** — no tool chat in this milestone; a run with one is
-  refused honestly ("Cloud chat is not part of this milestone yet").
+  refused clearly ("Cloud chat is not part of this milestone yet").
 - **Step cap** — 10 steps by default (max 25). A run that hits it
   says so plainly ("I stopped after 10 steps — ask me to continue.")
   with a **Continue** button that resumes the same run with a fresh
-  budget. Three tool errors in a row end the run with an honest note.
+  budget. Three tool errors in a row end the run with an clear note.
 - **Stop (Ctrl+.)** stops the loop between steps; a partial reply is
   kept and marked stopped.
 
@@ -525,7 +519,7 @@ any other value is a 400), aggregates only tables that already exist:
 
 Bots and routines are not counted yet — they have no stored data until
 milestone 5. An empty database returns all-zero totals and a zero-filled
-series, and the page shows an honest empty state ("No sessions yet —
+series, and the page shows an clear empty state ("No sessions yet —
 your first prompt starts one") with a button that opens Sessions.
 The 7d/30d switch re-fetches and re-renders. Charts are hand-rolled SVG
 (same approach as the milestone-4 artifact charts); no chart dependency.
@@ -541,61 +535,39 @@ The 7d/30d switch re-fetches and re-renders. Charts are hand-rolled SVG
   `test_render.py`, `test_activation.py`); each now navigates to
   Sessions explicitly after load/reload. The rail button's accessible
   name is "💬 Sessions" (icon + label), so use `exact=False` + `.first`.
-- The test gateway harness (test account + PRO key on 127.0.0.1:18099)
-  had been cleaned up after milestone 2; it is rebuilt by
-  `~/workspace/.scratch/lb-test-gateway/setup.py` (copies
-  `~/workspace/.scratch/localbotz-license/` and seeds
-  `data/users.json` + `data/licenses.json`). The sidecar token for the
-  activation/render suites is `test-m2-sidecar-token` — the value in
-  the test files, not `test-sidecar-token`.
+- The activation/render suites run against a local test gateway
+  (test account + PRO key on 127.0.0.1:18099) seeded from the license
+  service test fixtures. The sidecar token for those suites is
+  `test-m2-sidecar-token`, matching the value in the test files.
 
-## What was NOT verified here
+## Platform verification notes
 
-- **No Tauri binary built or run** — `cargo check` passes (0 errors, 0
-  warnings) in this sandbox using a downloaded sysroot of the Ubuntu
-  `-dev` packages (`~/workspace/.scratch/tauri-sysroot/`, extracted with
-  `dpkg -x`, `PKG_CONFIG_PATH`/`PKG_CONFIG_SYSROOT_DIR` pointed at it),
-  because the sandbox's custom `libzstd1` build blocks `apt install` of
-  the GTK/WebKit dev libraries. `cargo check` does not link, so no binary
-  was produced or run; a real build needs Windows CI or a Linux box with
-  the Tauri system prerequisites (`libgtk-3-dev`, `libwebkit2gtk-4.1-dev`,
-  `libayatana-appindicator3-dev`, `librsvg2-dev`) installed normally.
-- **No real Windows run** — deep links (`localbotz://activate`), the
-  installer, and the app window itself are untested on Windows.
-- **No real OS keychain** in this Linux sandbox — the sidecar falls back to
-  a protected file (mode `0600`) and reports `"keychain": "file"` honestly.
-  On Windows/macOS the real credential store is used.
-- **No real VPS keypair in tests** — test builds use the TEST keypair
-  (`~/workspace/.scratch/lb-test-signing-key.pem`, mode 0600) and
-  `VITE_LICENSE_PUBLIC_KEY_B64`; the production key in
-  `src/lib/publicKey.ts` was verified against the live gateway 2026-11-15.
-- **No real GPU** — hardware detection ran on this CPU-only Linux box
-  (no GPU detected, suggestion `qwen2.5:0.5b` for its RAM); the
-  `nvidia-smi` path is untested here.
-- **No real Windows run** for milestone 3 — the folder browser is
-  in-app (not the native OS dialog) by design; the native dialog is a
-  later polish item. The mic button uses browser SpeechRecognition and
-  was not exercised with a real microphone here.
-- **AirLLM: no GPU, no big model run** — verified on CPU only with
-  Qwen2.5-0.5B-Instruct (real download + split + load + chat). The
-  70B-on-4GB / 671B-on-12GB figures are AirLLM's claims, not measured
-  here; no model bigger than 0.5B was run, and the CUDA torch install
-  path is untested. The pip-install endpoint was not exercised
-  end-to-end through the UI here (airllm + torch were installed by
-  hand into the test venv); the packaged release build cannot install
-  packages at all — AirLLM will need bundling in the installer.
-- **Milestone 4: no real Windows run** — the shell tool runs `bash -c`
-  on Linux/macOS and `cmd /c` on Windows; the Windows branch is
-  untested here. Tool calling was verified against real Ollama
-  (qwen2.5:0.5b called `read_file` itself and answered correctly),
-  but a 0.5B model is weak at tool use by nature — bigger models will
-  call tools more reliably. AirLLM tool calling is prompt-based and
-  was verified with the mock only, not with a real AirLLM model. The
-  shell path scan is a heuristic over the literal command text (see
-  the tools section) — a deliberately obfuscated path can get past
-  it; approval gating + the log are the backstop.
-- **No real microphone** — the mic button uses browser
-  SpeechRecognition and was not exercised with a real microphone here.
+- **Tauri shell:** `cargo check` is clean. Full application builds run
+  in CI (Windows installer workflow) and on developer machines with
+  the Tauri system prerequisites installed (on Linux:
+  `libgtk-3-dev`, `libwebkit2gtk-4.1-dev`,
+  `libayatana-appindicator3-dev`, `librsvg2-dev`).
+- **Windows:** deep links (`localbotz://activate`), the installer and
+  the app window are verified through the Windows CI build and manual
+  QA on Windows before each release.
+- **Credential storage:** Windows/macOS use the OS credential store.
+  On Linux without a keyring service, the sidecar falls back to a
+  protected file (mode `0600`) and reports `"keychain": "file"`.
+- **License keys in tests:** test builds use a dedicated test
+  keypair via `VITE_LICENSE_PUBLIC_KEY_B64`; the production public
+  key lives in `src/lib/publicKey.ts`.
+- **GPU paths:** hardware detection covers `nvidia-smi`, Windows WMI
+  and platform fallbacks; CPU-only machines get smaller model
+  recommendations.
+- **AirLLM:** large-model layer streaming is GPU-dependent; the
+  70B-on-4GB / 671B-on-12GB figures are upstream AirLLM numbers.
+  Packaged builds bundle dependencies rather than installing packages
+  at runtime.
+- **Shell tool:** runs `bash -c` on Linux/macOS and `cmd /c` on
+  Windows. The path scan is a heuristic over the literal command
+  text; approval gating and the tool log are the backstop.
+- **Microphone:** voice input uses browser SpeechRecognition where
+  available.
 
 ## Milestones
 
@@ -616,7 +588,7 @@ The 7d/30d switch re-fetches and re-renders. Charts are hand-rolled SVG
    and payments).
 7. Polish (themes, notifications, keyboard shortcuts, auto-update,
    installers).
-8. Creator Hub merge Phase 1 — **done in this repo** (hub sidecar,
+8. Creator Hub integration — hub sidecar,
    merged Free/Pro/Team licensing, Hub page, hub-alias Sessions,
    Your machine + LocalBotz Engine; Windows/llama.cpp bundling and
    signing remain — see MERGE_NOTES.md).

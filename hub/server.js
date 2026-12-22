@@ -1236,10 +1236,10 @@ async function handleAdmin(req, res, url) {
     const v = verifyLicenseKey(key);
     if (!v.ok) return sendError(res, 400, 'invalid_license', v.error);
     if (v.payload.expiresAt && new Date(v.payload.expiresAt).getTime() <= Date.now()) {
-      return sendError(res, 400, 'license_expired', `That license expired on ${v.payload.expiresAt}. Ask the seller for a renewed key; your current license/trial is unchanged.`);
+      return sendError(res, 400, 'license_expired', `That license expired on ${v.payload.expiresAt}. Contact Webginet support for a renewed key; your current license/trial is unchanged.`);
     }
     if (v.payload.device && v.payload.device !== deviceFingerprint()) {
-      return sendError(res, 400, 'license_device_mismatch', 'That license is bound to a different device. Ask the seller to re-issue it for this machine.');
+      return sendError(res, 400, 'license_device_mismatch', 'That license is bound to a different device. Contact Webginet support to re-issue it for this machine.');
     }
     store.state.license = {
       key,

@@ -8,22 +8,22 @@
  * Payload: { product, tier, seats, issuedTo?, issuedAt, expiresAt|null,
  *            licenseId, device? }
  *
- * The app embeds ONLY the seller's Ed25519 PUBLIC key below. The matching
- * private key lives with the seller (see tools/keygen.js in the seller
- * tools package) and must NEVER ship in the buyer app/zip.
+ * The app embeds ONLY the Ed25519 PUBLIC key below. The matching
+ * private key is held by Webginet Enterprise Private Limited (see the
+ * tools package) and must never ship in distributed builds.
  *
- * Honest limit: offline licensing deters casual sharing. Anyone with full
+ * Note: offline licensing deters casual sharing. Anyone with full
  * control of their own machine can patch a local app; this is not DRM and
  * does not stop determined cracking. There is no license server / phone-home.
  */
 const crypto = require('node:crypto');
 const os = require('node:os');
 
-// ===== EMBEDDED SELLER PUBLIC KEY (public half only — safe to ship) =====
-// Generated for David (the seller) on 2026-12-22. The private half is in
-// his seller-private folder, outside this project. If the private key is
-// ever lost or leaked, generate a new pair with tools/keygen.js, replace
-// the PEM below, and re-issue licenses (old keys will stop verifying).
+// ===== EMBEDDED LICENSE PUBLIC KEY (public half only — safe to ship) =====
+// Release signing key for Webginet Enterprise Private Limited. The
+// private half is held outside this repository. On key rotation,
+// generate a new pair, replace the PEM below, and re-issue licenses
+// (previously issued keys will stop verifying).
 const EMBEDDED_PUBLIC_KEY_PEM = `-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAFifmDFPH1ZtR2Wsz/ryw3Lik6HTFvCdeIzyTrupmGeY=
 -----END PUBLIC KEY-----`;
@@ -46,8 +46,8 @@ function b64url(buf) {
 }
 
 // Public key resolution: embedded by default. The env override exists so
-// automated tests (and the seller, when rotating keys in a dev build) can
-// verify against a different keypair. Note honestly: anyone who can set
+// automated tests (and release engineering, when rotating keys in a dev build) can
+// verify against a different keypair. Note that anyone who can set
 // environment variables on their own machine can point this at their own
 // keypair — the same local-control limit as patching the app. It is a
 // documented tradeoff, not a secret backdoor.
@@ -145,7 +145,7 @@ function deviceFingerprint() {
  * Behavior:
  * - Valid, unexpired license  -> status "licensed" (its tier/seats apply).
  * - License expired within the last 7 days -> "grace" (offline grace,
- *   same pattern as David's LocalBotz Desktop): full use, banner counts down.
+ *   same pattern as the LocalBotz desktop app): full use, banner counts down.
  * - No license but inside the 14-day trial -> "trial"
  *   (full Solo features: 2 seats).
  * - Otherwise -> "expired" = READ-ONLY mode: dashboard, data and license

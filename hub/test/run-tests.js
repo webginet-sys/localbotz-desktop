@@ -30,7 +30,7 @@ async function req(base, method, p, { token, body } = {}) {
 }
 
 async function main() {
-  // ---------- v0.4 licensing unit tests (test keypair, not the seller's) ----------
+  // ---------- v0.4 licensing unit tests (test keypair, not the release key) ----------
   const lic = require('../src/license');
   const testPair = lic.generateKeypair();
   const officeLic = lic.issueLicense({ tier: 'office', seats: 10, issuedTo: 'Test Office' }, testPair.privateKeyPem);

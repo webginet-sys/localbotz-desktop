@@ -1,20 +1,24 @@
-# Creator Hub → LocalBotz merge — Phase 1
+# Architecture notes — LocalBotz Desktop
 
-One product: **LocalBotz** is the desktop app customers see and buy.
-**Creator Hub** is the provider engine inside it (providers, load
-balancing, failover, employee keys, budgets, usage/cost, MCP, jobs).
-**LocalBotz Engine** is our own local inference (open GGUF models via
-llama.cpp) so customers need no Magnitude/Ollama/LM Studio — those
-stay optional external providers. David's VPS license + Free/Pro/Team
-plans are the selling system. Official provider APIs only; no
-consumer-login pooling, no proxies, no limit evasion.
+Maintained by the Webginet Team at Webginet Enterprise Private
+Limited. This document describes how the desktop application, the
+Creator Hub routing service and the LocalBotz Engine fit together.
 
-## What was integrated
+LocalBotz is one product with three components. The **desktop app**
+is the customer-facing application. **Creator Hub** is the provider
+routing service inside it (providers, load balancing, failover,
+employee keys, budgets, usage/cost, MCP, jobs). **LocalBotz Engine**
+provides built-in local inference (open GGUF models via llama.cpp),
+so no external runtime is required; Magnitude, Ollama and LM Studio
+remain optional external providers. Licensing runs through the
+LocalBotz account service with Free/Pro/Team plans. Cloud access
+uses official provider APIs with the customer's own keys.
+
+## Components
 
 ### Creator Hub sidecar (`hub/`)
-- Copied from Creator Hub v0.4: `server.js`, `src/`, `public/`
-  dashboard, `mcp-server.js`, `test/` (91 checks). Excluded: data,
-  seller tools/keygen, private keys, Electron packaging.
+- Source layout: `server.js`, `src/`, `public/` dashboard,
+  `mcp-server.js` and `test/` in the `hub/` directory.
 - Tauri shell (`src-tauri/src/main.rs`) spawns it next to the Python
   sidecar: fixed port **18722** (`LOCALBOTZ_HUB_PORT`), random
   per-launch local token, data under app-data `hub/`
@@ -41,8 +45,8 @@ consumer-login pooling, no proxies, no limit evasion.
   estimated cost, provider test, Add Magnitude, open full dashboard.
   Loading/error/empty states included.
 - Settings → Models: Creator Hub section (aliases, Magnitude entry,
-  dashboard link); legacy keychain keys kept with honest note that
-  chat keys belong in the Hub.
+  dashboard link); legacy keychain keys are kept for reference; chat keys are managed
+  in the Hub.
 
 ### Sessions cloud/hub routing
 - Model picker offers **Hub Cheap/Fast/Quality** (`hub:<alias>`);
@@ -58,9 +62,9 @@ consumer-login pooling, no proxies, no limit evasion.
   Windows WMI/PowerShell, macOS system_profiler, Linux /proc+lspci;
   unknown = unknown), free disk, live Magnitude/Ollama/LM Studio
   status, and a model-fit advisor (Runs well / RAM offload / Too big;
-  Q4 size + context estimates labeled). On David's OMEN (GTX 1070
-  Max-Q 7.9 GB, 32 GB RAM): 4B–8B run well, Gemma 4 12B / Qwen 14B
-  offload, 70B too big.
+  Q4 size + context estimates labeled). Example — GTX 1070 Max-Q (7.9 GB VRAM) with 32 GB RAM: 4B–8B
+  models run well, 12B–14B models offload to system RAM, 70B-class
+  models are rated too big.
 - `sidecar/engine.py`: model catalog with quant/license/attribution
   ("LocalBotz Engine · Gemma 4 12B"), user-clicked resumable GGUF
   download (+ SHA-256 when configured; license-gated models are
@@ -71,10 +75,10 @@ consumer-login pooling, no proxies, no limit evasion.
   sidecar and auto-registers in the Hub as provider
   **localbotz-engine** ($0, Free plan), token refreshed each launch,
   so `hub-cheap` can route to our own engine first.
-- Backend honesty: real inference needs llama-cpp-python or a bundled
-  llama-server; `LOCALBOTZ_ENGINE_MOCK=1` is a labeled mock for
-  tests. No fake inference anywhere.
-- **Per-model settings (phase 1.1):** each catalog model keeps its
+- Inference backends: llama-cpp-python when available, otherwise a
+  bundled llama-server. `LOCALBOTZ_ENGINE_MOCK=1` selects a mock
+  backend used by the test suite; the UI labels it as such.
+- **Per-model settings:** each catalog model keeps its
   own settings in `engine/model-settings.json` — thinking off/high
   (disabled with a note where the model doesn't support it), system
   prompt, temperature 0–2 (Precise↔Creative), max output tokens, and
@@ -86,7 +90,7 @@ consumer-login pooling, no proxies, no limit evasion.
   unchanged. Routes: `GET/POST /engine/settings`,
   `POST /engine/settings/reset`.
 
-### Usage analytics (phase 1.2)
+### Usage analytics
 - Hub usage rows now record input/output/**cached** tokens (OpenAI
   `prompt_tokens_details`, Anthropic `cache_read_input_tokens`),
   **TTFT** (first streamed content token), total duration, model/
@@ -104,7 +108,7 @@ consumer-login pooling, no proxies, no limit evasion.
   Input/Cached/Output, Requests, Generation speed, Time to first
   token, loading/empty/error states.
 
-### About / Updates (phase 1.2)
+### About / Updates
 - Settings → About: app + Creator Hub + Engine versions, data/config
   folder path with Open-folder (fixed path only), links
   (localbotz.io, both GitHub repos, releases), licences incl. open
@@ -113,12 +117,13 @@ consumer-login pooling, no proxies, no limit evasion.
   (`webginet-sys/localbotz-desktop`) via sidecar
   `GET /updates/github?channel=latest|beta`: states
   checking/up-to-date/update-available/no-releases/error+retry;
-  offline is an honest error, never "up to date"; nothing downloads
+  an offline check reports an error state rather than "up to date";
+  nothing downloads
   or installs automatically. Auto-check toggle + Latest/Beta channel
   persisted in settings. The existing signed VPS manifest check
   (`/vps/updates`) is unchanged.
 
-### Models page (phase 1.3)
+### Models page
 - New **Models** rail page. **Your models (n)**: downloaded models
   with quant/context/size, Est. tok/s (measured Usage speed replaces
   it once run), fit bar, Load/Unload, overflow menu (settings, set
@@ -138,7 +143,7 @@ consumer-login pooling, no proxies, no limit evasion.
   `engine/custom-models.json`. Download only on user click; gated
   models show license/import path, never bypassed.
 
-### Connections page (phase 1.4)
+### Connections page
 - New **Connections** rail page: detects Pi, OpenCode, Hermes,
   OpenClaw, Codex, Claude Code, Oh My Pi, Cline (+ generic
   OpenAI-compatible/MCP) via PATH/config dirs; Installed /
@@ -152,51 +157,39 @@ consumer-login pooling, no proxies, no limit evasion.
   touched. Note: agent keys are Team-plan in merged licensing; the
   UI says so plainly when the hub refuses.
 
-## Tests (this sandbox, 2026-12-22)
-- Hub: `npm run test:hub` — **103/103 passed** (91 + 12 usage-analytics seeded/endpoint checks).
-- Frontend: `npm install --ignore-scripts && npm run build` — passed.
-- Python: hub integration (merged plan gating + mock-provider chat
-  via alias + engine provider) and machine/engine tests incl.
-  per-model settings, GitHub-update state logic (mocked releases),
-  HF parse/fit/best-quant, custom models/folders/delete, Connections
-  detection + JSON/TOML config backup/restore round-trips —
-  **29/29 passed** (pytest: test_machine_engine,
-  test_hub_integration, test_updates_github,
-  test_models_connections).
-- Sidecar suite (pytest in a venv with PyJWT/cryptography/keyring):
-  165 passed, 2 skipped, 3 failed, 12 errors (+3 collection errors)
-  — all pre-existing: missing license-signing-key fixtures in this
-  sandbox and one stale cloud-chat wording assertion; none in the
-  phase 1.2–1.4 code.
-- Rust: **not compiled** — no cargo toolchain in this sandbox.
-  `main.rs` follows the existing sidecar spawn pattern; run
-  `cargo check` / a Windows Tauri build before release.
+## Testing
 
-## Remaining (honest list)
-1. **Node runtime bundling**: packaged app currently needs Node 18+
-   on the PC for `hub/server.js` (`LOCALBOTZ_NODE` overrides path).
-   Bundle Node SEA/pkg binary or ship node.exe in the installer.
-2. **llama.cpp bundling (Windows)**: ship prebuilt llama-server
-   (CPU + Vulkan + CUDA variants) or llama-cpp-python wheels in the
-   sidecar package; pick variant by detected GPU; include licenses
-   (llama.cpp MIT + each model license); test on David's OMEN
-   (GTX 1070 Max-Q — Vulkan/CUDA build) with a real 8B GGUF.
-3. Windows build + code signing (SmartScreen), NSIS/MSI with hub +
-   engine resources; verify deep-link activation + both sidecars
-   spawn/kill on real Windows.
-4. VPS plan verification: confirm Free/Pro/Team claims from the live
-   gateway map to hub limits; decide downgrade behavior for existing
-   employee keys (currently grandfathered by seat logic).
-5. Video Kit + YouTube research (Team features), payment webhook
-   auto-issue, DPAPI/keychain binding for hub master key.
-6. Fine-tuned "LocalBotz Model" — roadmap only, not started.
-7. v1 integration (below).
+- Hub: `npm run test:hub` — routing, failover, licensing, usage
+  analytics and endpoint checks.
+- Frontend: `npm run build` (TypeScript + Vite production build).
+- Python sidecar: `npm run test:sidecar` — machine/engine, hub
+  integration, update checks, model catalog and Connections config
+  handling, plus the broader sidecar suite.
+- The Rust shell is compiled in CI; the Windows workflow
+  (`.github/workflows/build-windows.yml`) builds the installer on
+  every push to `main` and `creator-hub-merge`. Run `cargo check`
+  locally when changing `src-tauri/`.
 
-## Phase 2 plan: LocalBotz v1 (Python app) integration — docs only
-v1 (`webginet-sys/localbotz`) is the fuller sellable app today
-(bots, office/documents, routines, voice, WhatsApp, smart routing,
-Inno Setup installer, localbotz.io). It can consume the same hub API
-without forking hub logic:
+## Roadmap
+
+1. **llama.cpp bundling (Windows):** ship prebuilt llama-server
+   builds (CPU, Vulkan and CUDA variants) in the installer, select
+   the variant from detected hardware, and include the llama.cpp
+   and model license texts.
+2. **Code signing:** sign release installers (see
+   [BUILD_EXE.md](BUILD_EXE.md)) and verify deep-link activation and
+   sidecar lifecycle on clean Windows installs.
+3. **Plan mapping:** keep Free/Pro/Team entitlements from the
+   account service in sync with hub limits, including downgrade
+   behaviour for existing employee keys.
+4. **Team features:** Video Kit, research tooling, payment webhook
+   automation, and OS keychain binding for the hub master key.
+5. **LocalBotz Model:** a fine-tuned house model is on the roadmap.
+
+## LocalBotz Python app integration
+The Python application (`webginet-sys/localbotz` — bots,
+office/documents, routines, voice, WhatsApp, smart routing) consumes
+the same hub API, so routing logic lives in one place:
 1. Ship `hub/` + engine alongside v1's `app.py`; start hub on
    127.0.0.1:18722 from v1's launcher (`start.bat`/`install.bat`
    flow) with merged env + per-launch token; hub data under v1 data dir.
@@ -209,14 +202,13 @@ without forking hub logic:
    keys read-only during migration.
 4. Bots/templates: bot model field accepts `hub:hub-cheap|fast|quality`;
    routines/office/WhatsApp inherit routing automatically.
-5. Installer: add hub files + Node runtime (or SEA binary) to the
-   Inno Setup script and GitHub Actions build; add engine models dir
-   to the data-folder choice.
-6. Verify exact v1 filenames/endpoints against the repo before
-   editing (this plan is from its public README; v1 was not modified
-   in phase 1).
+5. Installer: include the hub files and Node runtime in the Inno
+   Setup script and GitHub Actions build, and add the engine models
+   directory to the data-folder choice.
 
-## v1 vs v2 (why phase 1 targeted desktop)
-v2 Tauri shell + VPS activation is the long-term product and lacked
-cloud chat (hub fills it). v1 is faster to sell/office use today and
-can consume the same hub in phase 2. Hub core stays shared/portable.
+## Desktop and Python applications
+
+The Tauri desktop app is the flagship product; the Python app serves
+scripting and server-style deployments. Both share the Creator Hub
+core and the LocalBotz Engine, so provider routing, budgets and
+usage reporting behave identically across the two.

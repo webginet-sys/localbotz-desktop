@@ -48,7 +48,7 @@ Your prompts, files and outputs stay on your computer.
 
 ## Why LocalBotz
 
-- 🖥️ **Your machine, understood** — GPU/VRAM/RAM/disk detection with honest
+- 🖥️ **Your machine, understood** — GPU/VRAM/RAM/disk detection with clear
   model-fit ratings: *Runs well*, *RAM offload (slower)*, or *Too big*.
 - ⚙️ **LocalBotz Engine built in** — download, load and tune open GGUF models
   (Gemma, Qwen, Llama, Nemotron and friends) without installing separate
@@ -184,5 +184,5 @@ Open models and libraries keep their own licenses — see
 
 <p align="center">
   ⭐ If LocalBotz saves you money or time, a star helps other builders find it.<br>
-  <strong>© Webginet Enterprise Private Limited</strong> · <a href="https://www.webginet.com">www.webginet.com</a> · <a href="https://localbotz.io">localbotz.io</a>
+  Built by the <strong>Webginet Team</strong> at <strong>Webginet Enterprise Private Limited</strong> · <a href="https://www.webginet.com">www.webginet.com</a> · <a href="https://localbotz.io">localbotz.io</a>
 </p>

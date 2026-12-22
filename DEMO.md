@@ -1,65 +1,79 @@
-# LocalBotz + Creator Hub — 5-minute demo
+# LocalBotz — product demo script
 
-For David / office / first customers. Honest demo: everything shown
-is real except where labeled mock (engine backend until llama.cpp
-is bundled for Windows — see MERGE_NOTES.md).
+A five-minute walkthrough of the desktop application, the Creator Hub
+routing service and the LocalBotz Engine.
 
-## 0. Start (30s)
-- Desktop app: launch LocalBotz (hub + engine start automatically).
-- Dev: `npm run hub` + `npm run sidecar` + `npm run dev`
-  (merged env + tokens as in MERGE_NOTES.md).
+## Setup
 
-## 1. Activate (30s)
-Sign in → browser → `localbotz://activate` deep link → plan shows
-in the rail. The Hub page plan/seats update automatically — one
-license, no second hub key.
+- Install LocalBotz from `LocalBotz-Setup.exe` and launch it. The hub
+  and engine services start automatically.
+- Development: `npm run hub`, `npm run sidecar` and `npm run dev`
+  (see [MERGE_NOTES.md](MERGE_NOTES.md) for environment variables).
 
-## 2. Your machine → free local model (90s)
-Hub page → **Your machine**: GPU/RAM/disk, which models run well on
-this PC. On the OMEN: 8B-class runs well, 12B offloads.
-- Click **Download** on a model (progress shown, resumable), then
-  **Load**, then **Use for Hub Cheap**.
-- **Model settings:** pick the model, set Thinking (Off/High),
-  system prompt, Temperature (Precise↔Creative), max output tokens
-  (Advanced: top_p/context/GPU layers/seed), **Save** — each model
-  remembers its own; **Reset to recommended** restores defaults.
-- Or add **Magnitude** (free local) / paste a free **Gemini AI Studio**
-  key in the full dashboard (Pro) and route `hub-cheap` to it.
+## 1. Activation
 
-## 3. Chat via hub-cheap (60s)
-Sessions → model picker → **Hub Cheap** → ask a coding/office
-question. Reply streams through the Hub; usage + cost appear on the
-Hub page (local = $0).
+Sign in through the browser; the `localbotz://activate` deep link
+returns to the app and the active plan (Free, Pro or Team) appears in
+the rail. The Hub page reflects the same plan and seat limits — a
+single license covers the whole product.
 
-## 4. Failover (60s)
-Dashboard → Load Balancer: give `hub-cheap` two routes (e.g.
-LocalBotz Engine first, Gemini second). Disable the first provider,
-chat again — Hub fails over automatically; the failover counter
-moves. This is the "one API, never stuck on a limit" story.
+## 2. Your machine and a free local model
 
-## 5. Employee key (Team) + budgets (60s)
-Dashboard → Employees & Agents → create a key for an employee/agent
-(role + monthly budget + allowed aliases). They use that key against
-`http://127.0.0.1:18722/v1` (OpenAI-compatible) or via MCP
-(`hub/mcp-server.js`). Real provider keys never leave this PC.
+Open **Hub → Your machine** to see detected GPU, VRAM, RAM and disk,
+with a fit rating for each catalog model (runs well, RAM offload, or
+too big for the machine). Download a recommended model, load it, and
+set it as the `hub-cheap` route. Per-model settings — thinking mode,
+system prompt, temperature, output limit, and advanced sampling
+options — are saved per model, with a reset to recommended defaults.
 
-## 6. Usage & cost (30s)
-Hub page → **Usage**: token-activity heatmap, streak, Today/All
-time, model filter, input/cached/output tokens, requests,
-generation speed, time to first token. Local models show $0.
+External local runtimes (Magnitude, Ollama, LM Studio) and cloud
+providers can be added from the Hub dashboard; cloud access uses the
+customer's own official API keys.
 
-## 7. Models + Connections (60s)
-**Models** rail page: Your models (Load/Unload, fit bar, Est./
-measured tok/s) and Explore — LocalBotz Picks ranked for this PC,
-Hugging Face search/paste-a-link with fit verdicts and Best quant.
-**Connections**: Pi/OpenCode/Codex/Claude Code etc. detected;
-Connect shows what will change, creates an agent key, writes the
-config with a backup (Team plan for agent keys).
-Settings → **About**: versions, GitHub update check (Latest/Beta),
-data folder.
+## 3. Chat through the hub
 
-## Close
-One app: bots + office + routines, every AI provider behind one
-local API, our own engine for free local models, employee keys with
-budgets, Free/Pro/Team licensing. Next: Windows installer + signing,
-llama.cpp bundle, Video Kit.
+In **Sessions**, choose **Hub Cheap** in the model picker and ask a
+coding or office question. The reply streams through the hub, and the
+request, token counts and cost (zero for local models) appear in
+Usage.
+
+## 4. Failover
+
+In the dashboard's Load Balancer, give `hub-cheap` two routes — for
+example LocalBotz Engine first and a cloud provider second. Disable
+the first provider and send another message: the hub fails over
+automatically and the failover counter increments. One local API,
+with no single provider limit able to block work.
+
+## 5. Employee and agent keys (Team)
+
+Under **Employees & Agents**, create a key with a role, monthly
+budget and allowed aliases. Team members and coding agents use that
+key against the OpenAI-compatible endpoint
+(`http://127.0.0.1:18722/v1`) or the MCP server
+(`hub/mcp-server.js`). Provider keys never leave the host machine.
+
+## 6. Usage and cost
+
+**Hub → Usage** shows the token-activity heatmap, streak, today/all
+time totals, per-model filtering, input/cached/output tokens,
+request counts, generation speed and time to first token.
+
+## 7. Models and Connections
+
+The **Models** page lists downloaded models (load/unload, fit bar,
+estimated and measured tokens/second) and an Explore tab with
+LocalBotz Picks ranked for the machine, Hugging Face search and
+per-quant fit verdicts. **Connections** detects installed coding
+tools (Pi, OpenCode, Codex, Claude Code and others) and connects
+them to the hub with a preview of every config change and a backup
+of the original file. **Settings → About** shows component versions
+and checks GitHub Releases for updates.
+
+## Summary
+
+One application: bots, office workflows and routines on the desktop;
+every provider behind one local API with load balancing, budgets and
+usage tracking; a built-in engine for free local models; and
+Free/Pro/Team licensing. Roadmap items are listed in
+[MERGE_NOTES.md](MERGE_NOTES.md).

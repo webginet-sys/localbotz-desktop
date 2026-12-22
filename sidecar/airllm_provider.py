@@ -83,7 +83,7 @@ SUGGESTED_MODELS = [
 
 # Speed classes — plain words, no invented token/s numbers. AirLLM
 # streams layers from disk, so speed is disk- and hardware-bound.
-# Measured on this sandbox (CPU-only, 4 cores, 7.7 GB RAM): the 0.5B
+# Measured on a CPU-only test machine (4 cores, 7.7 GB RAM): the 0.5B
 # model took ~18s for a 2-token reply on its first chat after load —
 # most of it is streaming layers from disk for each forward pass. So
 # even "usable" means seconds per reply on a weak PC, and the classes

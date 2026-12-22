@@ -17,7 +17,7 @@ const DEFAULT_STATE = {
   },
   usage: [], // capped, newest last
   jobs: [], // persistent job queue, capped, newest last
-  license: null, // { key, activatedAt, deviceFingerprint } — key is seller-signed; see src/license.js
+  license: null, // { key, activatedAt, deviceFingerprint } — key is signed by Webginet; see src/license.js
   trialStartedAt: null, // ISO string, set on first run (14-day trial)
   settings: { cooldownSeconds: 60, jobStallMinutes: 10 },
 };

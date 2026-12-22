@@ -20,7 +20,7 @@ os.environ["LOCALBOTZ_ENGINE_MOCK"] = "1"
 import engine as engine_mod  # noqa: E402
 import machine as machine_mod  # noqa: E402
 
-# David's reference machine: HP OMEN, GTX 1070 Max-Q 7.9 GB, 32 GB RAM.
+# Reference machine profile: GTX 1070 Max-Q 7.9 GB VRAM, 32 GB RAM.
 OMEN = {"gpu": {"name": "GTX 1070 Max-Q", "vram_gb": 7.9},
         "ram_total_gb": 32.0, "disk_free_gb": 166.0}
 

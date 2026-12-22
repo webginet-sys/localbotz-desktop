@@ -1,7 +1,8 @@
 # Contributing to LocalBotz
 
-Thanks for helping build LocalBotz — a product of Webginet Enterprise
-Private Limited. Issues, ideas and pull requests are welcome.
+Thanks for helping build LocalBotz. The project is developed by the
+Webginet Team at Webginet Enterprise Private Limited; issues,
+ideas and pull requests are welcome.
 
 ## Before you start
 - Search existing issues first; open one to discuss bigger changes.
@@ -15,6 +16,11 @@ Private Limited. Issues, ideas and pull requests are welcome.
 - Frontend build check: `npm run build`
 - Developer details: [docs/developer-guide.md](docs/developer-guide.md),
   [MERGE_NOTES.md](MERGE_NOTES.md), [BUILD_EXE.md](BUILD_EXE.md).
+
+## Commit messages
+We follow [Conventional Commits](https://www.conventionalcommits.org):
+`feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:` — for
+example `feat(models): add quant fit rating to Explore`.
 
 ## Pull requests
 - Describe what changed and how you tested it.
