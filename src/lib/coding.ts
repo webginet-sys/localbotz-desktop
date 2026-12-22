@@ -79,6 +79,19 @@ export interface CodingTurn {
   stages: TurnStage[];
   changes: TurnChange[];
   summary: string;
+  coding_guidelines?: boolean;
+  diff_warnings?: { kind: string; path?: string;
+    message: string }[];
+}
+
+export interface InstructionsPreview {
+  project: string;
+  detected: { name: string; languages: string[];
+    test_command: string; build_command: string;
+    is_git: boolean };
+  files: { target: string; path: string; action: string;
+    exists: boolean; diff: string; current_hash: string;
+    new_hash: string }[];
 }
 
 /** The pipeline stages, in order, shown while a task runs and used
@@ -351,6 +364,26 @@ export const coding = {
       path,
       content,
     }),
+
+  guidelines: () =>
+    request<{ coding_guidelines: boolean }>(
+      "GET", "/coding/guidelines"),
+
+  setGuidelines: (enabled: boolean) =>
+    request<{ coding_guidelines: boolean }>(
+      "POST", "/coding/guidelines", { enabled }),
+
+  previewInstructions: (project: string, targets: string[]) =>
+    request<InstructionsPreview>(
+      "POST", "/coding/instructions/preview",
+      { project, targets }),
+
+  applyInstructions: (project: string, targets: string[],
+    expectedHashes: Record<string, string>) =>
+    request<{ written: { path: string; action: string }[] }>(
+      "POST", "/coding/instructions/apply",
+      { project, targets, approved: true,
+        expected_hashes: expectedHashes }),
 
   runTask: (project: string, task: string, model: string) =>
     request<{ turn: CodingTurn }>("POST", "/coding/task", {

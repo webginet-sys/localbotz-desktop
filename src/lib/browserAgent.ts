@@ -689,3 +689,51 @@ export const browserAgent = {
   setWebsite: (domain: string, decision: BrowserDecision) =>
     request<unknown>("POST", "/browser/websites", { domain, decision }),
 };
+
+/* ------------------------------------------------------------------ */
+/* Engine picker: built-in fetch / Lightpanda / Chrome-Edge CDP       */
+/* ------------------------------------------------------------------ */
+
+export interface EngineInfo {
+  settings: { engine: string; obey_robots: boolean;
+    lightpanda_port: number; chrome_port: number };
+  lightpanda: { installed: boolean; path: string; version: string;
+    serving: boolean;
+    guidance: { releases_url: string; docs_url: string;
+      license: string; windows_note: string; steps: string[] } };
+  chrome: { cdp_answering: boolean; browser: string; note: string };
+  builtin: { installed: boolean; note: string };
+}
+
+export const browserEngine = {
+  info: () => request<EngineInfo>("GET", "/browser/engine"),
+  setSettings: (patch: Record<string, unknown>) =>
+    request<{ settings: EngineInfo["settings"] }>(
+      "POST", "/browser/engine/settings", patch),
+  serveStart: () => request<Record<string, unknown>>(
+    "POST", "/browser/engine/serve/start", {}),
+  serveStop: () => request<Record<string, unknown>>(
+    "POST", "/browser/engine/serve/stop", {}),
+  fetchDump: (url: string, dump: string) =>
+    request<{ kind: string; text: string; size: number;
+      base64?: string; data?: unknown; note?: string;
+      seconds?: number }>(
+      "POST", "/browser/engine/fetch", { url, dump }),
+  task: (steps: Record<string, unknown>[], engine: string,
+    recordName = "") =>
+    request<{ session_id: string; engine: string;
+      results: { tool: string; text: string;
+        is_error: boolean }[] }>(
+      "POST", "/browser/engine/task",
+      { steps, engine, record_name: recordName }),
+  scripts: () => request<{ scripts: { name: string;
+    engine: string; steps: number; saved_at: string }[] }>(
+    "GET", "/browser/engine/scripts"),
+  replay: (name: string) =>
+    request<{ replayed: string;
+      results: { tool: string; text: string }[] }>(
+      "POST", "/browser/engine/scripts/replay", { name }),
+  benchmark: (urls: string[]) =>
+    request<Record<string, unknown>>(
+      "POST", "/browser/engine/benchmark", { urls }),
+};

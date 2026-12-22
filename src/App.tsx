@@ -50,6 +50,9 @@ import AppBuilder from "./pages/AppBuilder";
 import Quota from "./pages/Quota";
 import Plugins from "./pages/Plugins";
 import Annotate from "./pages/Annotate";
+import Outreach from "./pages/Outreach";
+import MarketingStudio from "./pages/MarketingStudio";
+import Employees from "./pages/Employees";
 import { hub } from "./lib/hub";
 import Settings from "./pages/settings/Settings";
 import {
@@ -76,6 +79,7 @@ function newTab(view: ViewId, settingsPage?: string, sessionId?: string): Tab {
     office: "Office Dashboard",
     board: "Meeting Board",
     sales: "Sales Reports",
+    outreach: "Outreach & Lead Generation",
     email: "Email Center",
     company: "Company Profile",
     excel: "Excel Editor",
@@ -472,6 +476,15 @@ export default function App() {
           )}
           {activeTab.view === "annotate" && (
             <PagePad><Annotate readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "outreach" && (
+            <PagePad><Outreach readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "marketing" && (
+            <PagePad><MarketingStudio readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "employees" && (
+            <PagePad><Employees readOnly={readOnly} /></PagePad>
           )}
           {activeTab.view === "canvas" && <Canvas readOnly={readOnly} />}
           {activeTab.view === "coding" && (
