@@ -3,6 +3,8 @@
 
 # Webginet Enterprise Private Limited
 
+🌐 **[www.webginet.com](https://www.webginet.com)**
+
 We build practical AI software that runs where your work happens — on your
 own computer, under your control.
 
@@ -29,8 +31,9 @@ official APIs and local models only.
 - **Real workflows** — coding, office and video teams, not demos
 
 ## Links
-- 🌐 Website: [localbotz.io](https://localbotz.io)
+- 🏢 Company website: [www.webginet.com](https://www.webginet.com)
+- 🤖 LocalBotz product site: [localbotz.io](https://localbotz.io)
 - ⭐ Start here: [LocalBotz Desktop](https://github.com/webginet-sys/localbotz-desktop)
 
 ---
-© Webginet Enterprise Private Limited
+© Webginet Enterprise Private Limited · [www.webginet.com](https://www.webginet.com)

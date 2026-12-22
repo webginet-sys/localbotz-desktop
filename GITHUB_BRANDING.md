@@ -5,7 +5,9 @@ banner, social preview, topics), with original LocalBotz/Webginet branding.
 
 ## localbotz-desktop repo settings (Settings → General)
 - **Description:** `LocalBotz — your private AI team on your own computer. Local GGUF models, smart routing with failover, employee/agent keys, budgets & usage tracking.`
-- **Website:** `https://localbotz.io`
+- **Website (repo homepage):** `https://localbotz.io` — product site for this
+  repo. Company website is `https://www.webginet.com` (use it on the
+  org/profile page, not as this product repo's homepage).
 - **Topics:** `ai` `local-llm` `llm` `agents` `ai-agents` `gguf` `llama-cpp`
   `ollama` `tauri` `desktop-app` `mcp` `local-first` `windows` `openai-compatible`
 - **Social preview:** Settings → General → Social preview → Upload
@@ -18,13 +20,16 @@ banner, social preview, topics), with original LocalBotz/Webginet branding.
 - Create repo `webginet-sys/webginet-sys` and copy `profile-README.md` in as
   `README.md` — it renders on the profile page.
 - Profile settings: Name `Webginet Enterprise Private Limited`, website
-  `https://localbotz.io`, bio e.g. `Building LocalBotz — private AI on your own computer.`
+  `https://www.webginet.com` (company site; product site `https://localbotz.io`
+  belongs in the profile README / repo homepage), bio e.g.
+  `Building LocalBotz — private AI on your own computer.`
 - **Pin** `localbotz-desktop` and `localbotz` on the profile.
 
 ## Organisation (recommended, David's click)
 For a company look, create a GitHub **organisation** (e.g. `webginet` or
 `localbotz`) under Webginet Enterprise Private Limited, then transfer/keep
-repos there with the company logo as avatar. Creating an org and transferring
+repos there with the company logo as avatar. Organisation profile:
+  Name `Webginet Enterprise Private Limited`, website `https://www.webginet.com`. Creating an org and transferring
 repos must be done by David in GitHub settings — Muse can prepare everything
 else. Note: repo URLs change on transfer; GitHub redirects old links.
 

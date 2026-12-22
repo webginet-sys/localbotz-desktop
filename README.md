@@ -8,7 +8,8 @@
 
 <p align="center">
   <a href="https://github.com/webginet-sys/localbotz-desktop/releases"><img src="https://img.shields.io/badge/Download-Windows%20installer-0ea5e9?style=for-the-badge&logo=windows" alt="Download for Windows"></a>
-  <a href="https://localbotz.io"><img src="https://img.shields.io/badge/Website-localbotz.io-14b8a6?style=for-the-badge" alt="Website"></a>
+  <a href="https://www.webginet.com"><img src="https://img.shields.io/badge/Website-www.webginet.com-14b8a6?style=for-the-badge" alt="Webginet website"></a>
+  <a href="https://localbotz.io"><img src="https://img.shields.io/badge/Product-localbotz.io-0f766e?style=for-the-badge" alt="LocalBotz product site"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue?style=for-the-badge" alt="MIT License"></a>
   <a href="https://github.com/webginet-sys/localbotz-desktop/stargazers"><img src="https://img.shields.io/github/stars/webginet-sys/localbotz-desktop?style=for-the-badge&color=f59e0b" alt="GitHub stars"></a>
 </p>
@@ -19,7 +20,8 @@
   <img src="https://img.shields.io/badge/Models-GGUF%20%2B%20Cloud%20APIs-7c3aed?style=flat-square" alt="GGUF and cloud APIs">
 </p>
 
-LocalBotz is a desktop AI workspace by **Webginet Enterprise Private Limited**.
+LocalBotz is a desktop AI workspace by **[Webginet Enterprise Private Limited](https://www.webginet.com)**
+(product site: [localbotz.io](https://localbotz.io)).
 Run capable open models on your own PC for free, route harder work to cloud
 models through your own official API keys, and give every employee or coding
 agent a controlled key with budgets and usage tracking — all from one app.
@@ -182,5 +184,5 @@ Open models and libraries keep their own licenses — see
 
 <p align="center">
   ⭐ If LocalBotz saves you money or time, a star helps other builders find it.<br>
-  <strong>© Webginet Enterprise Private Limited</strong> · <a href="https://localbotz.io">localbotz.io</a>
+  <strong>© Webginet Enterprise Private Limited</strong> · <a href="https://www.webginet.com">www.webginet.com</a> · <a href="https://localbotz.io">localbotz.io</a>
 </p>
