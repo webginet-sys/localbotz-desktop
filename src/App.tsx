@@ -53,6 +53,10 @@ import Annotate from "./pages/Annotate";
 import Outreach from "./pages/Outreach";
 import MarketingStudio from "./pages/MarketingStudio";
 import Employees from "./pages/Employees";
+import Track from "./pages/Track";
+import Fleet from "./pages/Fleet";
+import SuperAgents from "./pages/SuperAgents";
+import Marketplace from "./pages/Marketplace";
 import { hub } from "./lib/hub";
 import Settings from "./pages/settings/Settings";
 import {
@@ -485,6 +489,18 @@ export default function App() {
           )}
           {activeTab.view === "employees" && (
             <PagePad><Employees readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "track" && (
+            <PagePad><Track readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "fleet" && (
+            <PagePad><Fleet readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "superagents" && (
+            <PagePad><SuperAgents readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "marketplace" && (
+            <PagePad><Marketplace readOnly={readOnly} /></PagePad>
           )}
           {activeTab.view === "canvas" && <Canvas readOnly={readOnly} />}
           {activeTab.view === "coding" && (
