@@ -130,6 +130,10 @@ class Sidecar:
         self._marketing_store = None
         self._employees_store = None
         self._browser_engines = None
+        self._life_tracking_store = None
+        self._super_agents_store = None
+        self._marketplace_store = None
+        self._fleet_store = None
         # Vault passphrase from a successful unlock, kept in memory
         # only so an encrypted backup can be made with the same
         # passphrase the UI promises ("you need your passphrase to
@@ -236,7 +240,9 @@ class Sidecar:
         """Agent Memory (lazy): local SQLite store under
         <data_dir>/memory/. Auto-capture uses hub-cheap, embeddings
         use the hub /v1/embeddings route when configured; search
-        works fully offline either way."""
+        works fully offline either way. External-connector keys go
+        through this sidecar's secret store (get_secret/store_secret)
+        and are never returned to the UI."""
         if self._agent_memory is None:
             from agent_memory import MemoryStore
 
@@ -482,6 +488,40 @@ class Sidecar:
 
     employees = employees_store
 
+    def life_tracking_store(self):
+        if self._life_tracking_store is None:
+            from life_tracking import LifeTrackingStore
+
+            self._life_tracking_store = LifeTrackingStore(
+                self.data_dir, sidecar=self)
+        return self._life_tracking_store
+
+    life_tracking = life_tracking_store
+
+    def fleet_store(self):
+        if self._fleet_store is None:
+            from fleet import FleetStore
+
+            self._fleet_store = FleetStore(
+                self.data_dir, sidecar=self)
+        return self._fleet_store
+
+    fleet = fleet_store
+
+    def super_agents_store(self):
+        if self._super_agents_store is None:
+            from super_agents import make_super_agents
+
+            self._super_agents_store = make_super_agents(self)
+        return self._super_agents_store
+
+    def marketplace_store(self):
+        if self._marketplace_store is None:
+            from marketplace import make_marketplace
+
+            self._marketplace_store = make_marketplace(self)
+        return self._marketplace_store
+
     def browser_engines(self):
         if self._browser_engines is None:
             from lightpanda import BrowserEngines
@@ -510,6 +550,8 @@ class Sidecar:
         self._marketing_store = None
         self._employees_store = None
         self._browser_engines = None
+        self._life_tracking_store = None
+        self._fleet_store = None
         self._file_library = None
         self._vault_passphrase = None
 
@@ -4818,6 +4860,77 @@ def _marketing_routes(sidecar, method, path, query, body):
     return None
 
 
+def _track_routes(sidecar, method, path, query, body):
+    store = sidecar.life_tracking_store()
+    if path == "/track/dashboard" and method == "GET":
+        return 200, store.dashboard(query.get("date") or None)
+    if path == "/track/feed-card" and method == "GET":
+        return 200, store.feed_card(query.get("date") or None)
+    if path == "/track/trackers" and method == "GET":
+        return 200, {"trackers": store.list_trackers()}
+    if path == "/track/trackers" and method == "POST":
+        return 200, {"tracker": store.create_tracker(body)}
+    if path == "/track/trackers/update" and method == "POST":
+        return 200, {"tracker": store.update_tracker(body)}
+    if path == "/track/trackers/delete" and method == "POST":
+        return 200, store.delete_tracker(
+            _s(body.get("id")), bool(body.get("delete_entries")))
+    if path == "/track/entries" and method == "GET":
+        return 200, {"entries": store.entries(
+            query.get("tracker_id") or None,
+            query.get("from") or None, query.get("to") or None,
+            int(query.get("limit") or 200))}
+    if path == "/track/log" and method == "POST":
+        return 200, {"entry": store.log(
+            _s(body.get("tracker_id")), body.get("value"),
+            fields=body.get("fields") or {},
+            note=_s(body.get("note")), on_date=body.get("date"),
+            source="manual")}
+    if path == "/track/entries/update" and method == "POST":
+        return 200, {"entry": store.update_entry(body)}
+    if path == "/track/entries/delete" and method == "POST":
+        return 200, store.delete_entry(_s(body.get("id")))
+    if path == "/track/quick-parse" and method == "POST":
+        return 200, {"proposal": store.quick_parse(
+            _s(body.get("text")))}
+    if path == "/track/quick-confirm" and method == "POST":
+        return 200, {"entry": store.quick_confirm(
+            body.get("proposal") or {}, bool(body.get("confirmed")))}
+    if path == "/track/vision" and method == "POST":
+        return 200, {"proposal": store.vision_parse(
+            _s(body.get("image_base64")),
+            _s(body.get("mime")) or "image/jpeg",
+            _s(body.get("hint")))}
+    if path == "/track/analytics" and method == "GET":
+        return 200, store.analytics(int(query.get("days") or 30))
+    if path == "/track/insights" and method == "POST":
+        return 200, store.ai_insights(int(body.get("days") or 30))
+    if path == "/track/ask" and method == "POST":
+        return 200, store.ask(_s(body.get("question")))
+    if path == "/track/query" and method == "POST":
+        return 200, store.run_query(body)
+    if path == "/track/export" and method == "GET":
+        return 200, store.export_csv()
+    if path == "/track/import" and method == "POST":
+        return 200, store.import_csv(_s(body.get("csv")))
+    if path == "/track/reminder" and method == "POST":
+        return 200, store.create_reminder(
+            _s(body.get("tracker_id")),
+            _s(body.get("time")) or "09:00",
+            _s(body.get("title")) or None)
+    if path == "/track/goal-link" and method == "POST":
+        return 200, store.link_goal(
+            _s(body.get("tracker_id")),
+            _s(body.get("title")) or None, body.get("target"),
+            body.get("date"))
+    if path == "/track/delete-all" and method == "POST":
+        return 200, store.delete_all(_s(body.get("confirm")))
+    if path == "/track/mcp" and method == "POST":
+        return 200, store.mcp(_s(body.get("tool")),
+                              body.get("args") or {})
+    return None
+
+
 def _employees_routes(sidecar, method, path, query, body):
     store = sidecar.employees_store()
     # ---- REST /v1 (per-agent key scopes) ----
@@ -4969,7 +5082,7 @@ def _employees_routes(sidecar, method, path, query, body):
 _WIRED_PREFIXES = (
     "/office/", "/library/drawings", "/library/docs/",
     "/integrations/", "/feed", "/ideas", "/vault/", "/permissions",
-    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/",
+    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/", "/track/", "/fleet/", "/superagents/", "/marketplace/",
 )
 
 
@@ -5022,6 +5135,24 @@ def _wired_dispatch(sidecar, method, path, query, body):
             result = _outreach_routes(sidecar, method, path, query, body)
         elif path.startswith("/marketing/"):
             result = _marketing_routes(sidecar, method, path, query, body)
+        elif path.startswith("/track/"):
+            result = _track_routes(sidecar, method, path, query, body)
+        elif path.startswith("/superagents/"):
+            from super_agents import superagents_routes
+
+            result = superagents_routes(
+                sidecar.super_agents_store(), method, path, query,
+                body)
+        elif path.startswith("/marketplace/"):
+            from marketplace import marketplace_routes
+
+            result = marketplace_routes(
+                sidecar.marketplace_store(), method, path, query,
+                body)
+        elif path.startswith("/fleet/"):
+            from fleet import _fleet_routes
+
+            result = _fleet_routes(sidecar, method, path, query, body)
         elif path.startswith("/employees/") or path.startswith("/v1/"):
             result = _employees_routes(sidecar, method, path, query, body)
         else:
@@ -5052,7 +5183,7 @@ def _wired_dispatch(sidecar, method, path, query, body):
             return 403, {"error": str(exc)}
         if name in ("OfficeError", "IntegrationError", "PluginsError",
                     "FeedIdeasError", "OutreachError", "MarketingError",
-                    "EmployeesError", "LightpandaError",
+                    "EmployeesError", "LightpandaError", "TrackError", "MarketplaceError", "SuperAgentsError",
                     "GuidelinesError"):
             return _not_found_status(str(exc)), {"error": str(exc)}
         if isinstance(exc, (ValueError, TypeError)):
@@ -5177,6 +5308,7 @@ def make_handler(sidecar: Sidecar):
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(length) if length else b"{}"
+                self._raw_body = raw.decode("utf-8", "replace")
                 data = json.loads(raw or b"{}")
                 return data if isinstance(data, dict) else {}
             except Exception:
@@ -5318,6 +5450,49 @@ def make_handler(sidecar: Sidecar):
                     status, payload = _wired_dispatch(
                         sidecar, self.command, path, query, body)
                     return self._send(status, payload)
+                # Fleet pre-auth surface: mobile companion page +
+                # pairing, inbound automation webhooks. Each carries
+                # its own credential (pairing/device/webhook token),
+                # checked inside fleet._fleet_routes — never the
+                # sidecar bearer token.
+                if path == "/fleet/mobile" and self.command == "GET":
+                    from fleet import mobile_html
+
+                    return self._send_bytes(
+                        mobile_html().encode(),
+                        "text/html; charset=utf-8")
+                if self.command == "POST" and (
+                        path.startswith("/fleet/webhook/")
+                        or path.startswith("/fleet/mobile/")
+                        or path == "/fleet/pair/redeem"):
+                    from urllib.parse import parse_qs, urlparse
+
+                    from fleet import _fleet_routes
+
+                    query = {k: v[0] for k, v in parse_qs(
+                        urlparse(self.path).query).items() if v}
+                    body = self._body()
+                    body["_fleet_token"] = (
+                        self.headers.get("X-Fleet-Token", "")
+                        or query.get("token", ""))
+                    status, payload = _fleet_routes(
+                        sidecar, self.command, path, query, body)
+                    return self._send(status, payload)
+                if (self.command == "POST" and
+                        path == "/superagents/channels/webhook"):
+                    from urllib.parse import parse_qs, urlparse
+
+                    query = {k: v[0] for k, v in parse_qs(
+                        urlparse(self.path).query).items() if v}
+                    body = self._body()
+                    body["_raw"] = getattr(self, "_raw_body", "")
+                    body["_headers"] = dict(self.headers)
+                    if query.get("channel_id"):
+                        body.setdefault("channel_id",
+                                        query["channel_id"])
+                    status, payload = _wired_dispatch(
+                        sidecar, self.command, path, query, body)
+                    return self._send(status, payload)
                 if not self._auth_ok():
                     return self._send(401, {"error": "Missing or wrong sidecar token."})
                 # Wired feature routes (office, billing, reminders,
@@ -5333,6 +5508,10 @@ def make_handler(sidecar: Sidecar):
                              parse_qs(urlparse(self.path).query).items()
                              if values}
                     body = self._body() if self.command == "POST" else {}
+                    if path == "/superagents/channels/webhook":
+                        body["_raw"] = getattr(
+                            self, "_raw_body", "")
+                        body["_headers"] = dict(self.headers)
                     status, payload = _wired_dispatch(
                         sidecar, self.command, path, query, body)
                     return self._send(status, payload)
@@ -5898,12 +6077,27 @@ def make_handler(sidecar: Sidecar):
                                 scope=q("scope"), kind=q("kind"),
                                 tag=q("tag"),
                                 pinned_only=q("pinned") == "1",
-                                include_archived=q("archived") == "1")})
+                                include_archived=q("archived") == "1",
+                                memory_type=q("type"),
+                                session_id=q("session"),
+                                agent=q("agent"), project=q("project"),
+                                include_superseded=(
+                                    q("superseded") == "1"),
+                                as_of=q("as_of") or None)})
                         if path == "/memory/search" and self.command == "GET":
                             return self._send(200, mem.search(
                                 q("q"), scope=q("scope"), kind=q("kind"),
+                                memory_type=q("type"),
+                                session_id=q("session"),
+                                agent=q("agent"), project=q("project"),
+                                as_of=q("as_of") or None,
+                                include_superseded=(
+                                    q("superseded") == "1"),
                                 limit=int(q("limit") or 20)))
                         if path == "/memory/stats" and self.command == "GET":
+                            # Nightly consolidation check (no-op
+                            # unless enabled and due).
+                            mem.maybe_run_scheduled_consolidation()
                             return self._send(200, {
                                 "stats": mem.stats(),
                                 "settings": mem.get_settings()})
@@ -5944,6 +6138,64 @@ def make_handler(sidecar: Sidecar):
                         if path == "/memory/import" and self.command == "POST":
                             return self._send(200, mem.import_json(
                                 body.get("payload") or body))
+                        if path == "/memory/supersede" \
+                                and self.command == "POST":
+                            return self._send(200, mem.supersede(
+                                str(body.get("id") or ""), body))
+                        if path == "/memory/expire-working" \
+                                and self.command == "POST":
+                            return self._send(200, mem.expire_working())
+                        if path == "/memory/graph" and self.command == "GET":
+                            return self._send(200, mem.graph(
+                                scope=q("scope"), agent=q("agent"),
+                                project=q("project"),
+                                limit=int(q("limit") or 200)))
+                        if path == "/memory/graph/neighbors" \
+                                and self.command == "GET":
+                            return self._send(200, mem.neighbors(
+                                q("entity"),
+                                depth=int(q("depth") or 1),
+                                agent=q("agent"),
+                                project=q("project")))
+                        if path == "/memory/graph/entity" \
+                                and self.command == "GET":
+                            return self._send(200, mem.entity_memories(
+                                q("entity"), agent=q("agent"),
+                                project=q("project")))
+                        if path == "/memory/consolidate" \
+                                and self.command == "POST":
+                            return self._send(200, mem.consolidate(
+                                dry_run=bool(body.get("dry_run", True))))
+                        if path == "/memory/consolidation" \
+                                and self.command == "GET":
+                            return self._send(200, {
+                                "last": mem.last_consolidation(),
+                                "settings": mem.get_settings()})
+                        if path == "/memory/benchmark" \
+                                and self.command == "POST":
+                            return self._send(200, mem.benchmark(
+                                cases=body.get("cases") or None,
+                                k=int(body.get("k") or 5),
+                                seed=bool(body.get("seed", True))))
+                        if path == "/memory/connectors" \
+                                and self.command == "GET":
+                            return self._send(
+                                200, mem.connector_status())
+                        if path == "/memory/connectors/configure" \
+                                and self.command == "POST":
+                            return self._send(200, mem.connector_configure(
+                                str(body.get("provider") or ""), body))
+                        if path == "/memory/connectors/test" \
+                                and self.command == "POST":
+                            return self._send(200, mem.connector_test(
+                                str(body.get("provider") or "")))
+                        if path == "/memory/connectors/sync" \
+                                and self.command == "POST":
+                            return self._send(200, mem.connector_sync(
+                                str(body.get("provider") or ""),
+                                str(body.get("direction") or "push"),
+                                query=str(body.get("query") or ""),
+                                scope=str(body.get("scope") or "")))
                         if path == "/memory/mcp" and self.command == "POST":
                             return self._send(200, mem.handle_mcp(
                                 str(body.get("tool") or ""),
@@ -7183,6 +7435,18 @@ def main() -> None:
 
         scheduler = start_scheduler(sidecar)
         threading.Thread(target=scheduler.catch_up, daemon=True).start()
+
+        def _fleet_tick():
+            import time as _time
+
+            while True:
+                _time.sleep(60)
+                try:
+                    sidecar.fleet_store().run_due()
+                except Exception as exc:
+                    log(f"fleet scheduler: {exc}")
+
+        threading.Thread(target=_fleet_tick, daemon=True).start()
     except Exception as e:
         log(f"scheduler unavailable: {e}")
     try:

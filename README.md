@@ -82,14 +82,29 @@ Your prompts, files and outputs stay on your computer.
   play video/audio in the app, add large files by path, and generate a
   podcast episode from a script with your own ElevenLabs/ai33 key —
   the same key saved in Video Kit. Everything stays on your PC.
-- 🧠 **Agent Memory** — our own local-first memory system: agents
-  remember facts, preferences, decisions, people, projects, tasks and
-  lessons in a local SQLite store (FTS5 search, optional semantic
-  embeddings via your provider key). Relevant memories are recalled
-  into agent/team runs, auto-captured candidates wait in a Review
-  queue for your approval, and secrets are refused at save time.
-  MCP tools: `memory_search`, `memory_add`, `memory_list`,
-  `memory_forget` (approval-gated).
+- 🧠 **Advanced Agent Memory** — our own local-first memory system:
+  agents remember facts, preferences, decisions, people, projects,
+  tasks and lessons in a local SQLite store. Four memory types
+  (episodic, semantic, procedural, and session-scoped working memory
+  with TTL expiry), hybrid retrieval (embeddings + FTS5 BM25 +
+  keyword + knowledge-graph boost, reranked by recency/pin/use/trust
+  with explained scores), a knowledge graph of entities and relations
+  extracted on save, temporal validity (supersede a fact, search
+  as-of a past date), and a consolidation job (dedupe, merge
+  near-dupes, episodic summaries, decay/archive, conflict detection
+  — dry-run first, nightly optional). Source trust levels, a
+  per-memory integrity hash (tampered rows are quarantined, never
+  recalled), mandatory agent/project scope isolation, and a built-in
+  recall benchmark (hit rate@k + latency). Relevant memories are
+  recalled into agent/team runs, auto-captured candidates wait in a
+  Review queue for your approval, and secrets are refused at save
+  time. Optional external connectors (Cognee, Mem0, Zep, Letta,
+  Qdrant, Chroma, Neo4j — hosted or self-hosted, your keys in the
+  secret store) can mirror/import memories; local SQLite stays the
+  default and source of truth. MCP tools: `memory_search`,
+  `memory_add`, `memory_list`, `memory_forget` (approval-gated),
+  `memory_graph`, `memory_consolidate` (dry-run unless approved),
+  `memory_benchmark`.
 - 🧩 **Skills & design tools** — install skill packs and design
   tools from the [localbotz-skills](https://github.com/webginet-sys/localbotz-skills)
   registry (or a local folder) into your skills folder: office
@@ -281,6 +296,54 @@ Your prompts, files and outputs stay on your computer.
   gated by per-agent keys (read/generate/staff scopes), an audit
   log and a pause kill switch.
 
+- ❤️ **Life Tracking & Analytics** — nutrition, water, habits,
+  health, finance, sleep, workout and custom trackers with fields,
+  units, daily goals and streaks, stored in local SQLite. Quick
+  log by chat (“drank 500ml water”, “spent 200 on fuel”) or photo
+  (vision estimates for macros/activity) — nothing saves until you
+  confirm. Analytics with line/bar/area/pie charts, correlations
+  (sleep vs workout, spending by category), AI insights and
+  natural-language questions answered through a validated,
+  parameterized query (never raw SQL from a model). CSV
+  import/export, goal/reminder links, daily Feed card, MCP
+  `track_log` / `track_query`. Health data stays on this
+  computer; estimates are not medical advice.
+
+- 🚀 **Fleet / Agent IDE** — bots/employees grid with live status,
+  schedules & triggers (weekday/time, webhook, GitHub PR/check
+  events), automations (nightly deps, weekly triage) and run
+  history. Chat or terminal panes for installed CLI agents
+  (Claude Code, Codex, OpenCode, Pi, Cline…), split layouts,
+  orchestration (coordinator → workers in worktrees → merged
+  review), diff line comments back to the agent, GitHub/Linear
+  issue workspaces, draft commit/PR, Design Mode element picker,
+  SSH hosts, mobile companion pairing (QR, approve from phone),
+  dictation and Ctrl+K jump-anywhere.
+- 🦸 **Super-Agents** — onboarding journey (Day 1 reads your
+  selected sources, Week 1 first task), expertise scores from
+  accepted/corrected work, lessons learned from corrections
+  (review queue), speak-up/stay-quiet channel rules, morning
+  brief, and proactive task proposals that wait for your
+  approval. Own bots on Discord/Slack/Telegram/WhatsApp
+  Business/LINE/Feishu with official tokens in the secret store.
+  Pages co-written with agents (version history) and a Resource
+  Library RAG with citations; team modes sequential/parallel/
+  iterative/debate.
+- 🛍️ **Marketplace** — Agents / MCP Servers / Skills tabs with
+  ratings, activity and stability; install to workspace with
+  manifest/checksum/safety validation (scripts never auto-run),
+  publish your own agent/skill/MCP as an export package with a
+  submit guide to the localbotz-skills repo, creator profile.
+- 🧠 **Advanced Agent Memory** — episodic/semantic/procedural/
+  working memory, hybrid retrieval (embeddings + BM25 + knowledge
+  graph with neighbors traversal and score explanations),
+  temporal validity with superseded facts and as-of search,
+  consolidation (dedupe/merge/summarize/decay/conflict review),
+  poisoning guard (source trust, integrity hash, per-agent/project
+  isolation), optional Cognee/Mem0/Zep/Letta/Qdrant/Chroma/Neo4j
+  connectors with your keys (local stays default), and a recall
+  benchmark panel (hit rate/latency).
+
 ## Screenshots
 
 Real screenshots land here as the Windows build is verified on hardware.
@@ -297,7 +360,7 @@ Until then, these are the screens in the app today:
 | **Canvas** | Node workflows: prompt/model/tool/video, run + save JSON |
 | **Notebook** | Local Markdown notes with search |
 | **Spaces / Documents / Images / Videos / Podcasts** | Files & Media Library: collections, previews, players, podcast generation |
-| **Memory** | Agent Memory: search, review queue, pin/archive/forget, stats |
+| **Memory** | Advanced Agent Memory: hybrid search, knowledge graph, consolidation, connectors, benchmark, review queue |
 | **Skills** | Registry skills + design tools: install, enable, update, remove |
 | **Add from link** | Paste a link → review plain-language draft → install |
 | **Backup & Safety** | Encrypted backup export/import, emergency stop |
@@ -305,6 +368,10 @@ Until then, these are the screens in the app today:
 | **Outreach** | Lead discovery, signals, approval outbox, replies, inbound, funnel |
 | **Marketing Studio** | Business DNA, campaigns, photoshoot, promo video, brand book |
 | **AI Employees** | Team on hub models, identity/memory/skills files, task codes, MCP/REST/CLI |
+| **Life Tracking** | Trackers, chat/photo quick log, charts, correlations, Ask AI |
+| **Fleet / Agent IDE** | Automations, terminal/chat panes, orchestration, design mode, pairing |
+| **Super-Agents** | Onboarding, expertise, lessons, channels, Pages, RAG library |
+| **Marketplace** | Agents/MCP/Skills catalog, install, publish, creator profile |
 | **Quotations / Invoices** | Items, tax, convert quote → invoice, payments, export |
 | **Reminders** | Quick add, repeat/snooze, auto-reminders, bell |
 | **Drawings** | Canvas, CCTV symbols/templates, DXF/DWG, export |

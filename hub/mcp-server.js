@@ -145,6 +145,10 @@ const TOOLS = [
         query: { type: 'string', description: 'What to recall' },
         scope: { type: 'string', description: 'Optional scope filter: user, team, agent:<name>, project:<name>' },
         kind: { type: 'string', description: 'Optional kind filter: fact, preference, decision, person, project, task, lesson' },
+        memory_type: { type: 'string', description: 'Optional type: episodic, semantic, procedural, working' },
+        agent: { type: 'string', description: 'Agent context — restricts to user/team/that agent' },
+        project: { type: 'string', description: 'Project context — restricts to user/team/that project' },
+        as_of: { type: 'string', description: 'Optional ISO date: search facts as valid then' },
         limit: { type: 'number', description: 'Max results (default 10)' },
       },
       required: ['query'],
@@ -188,6 +192,39 @@ const TOOLS = [
         approved: { type: 'boolean', description: 'True only after the user approved forgetting' },
       },
       required: ['id'],
+    },
+  },
+  {
+    name: 'memory_graph',
+    description: 'Knowledge graph over LocalBotz Agent Memory: entities and relations extracted from memories. With entity set, returns its neighbors (depth hops) and their memories. agent/project enforce scope isolation.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        entity: { type: 'string', description: 'Optional entity name/id to traverse from' },
+        depth: { type: 'number', description: 'Traversal depth 1-3 (default 1)' },
+        scope: { type: 'string' },
+        agent: { type: 'string', description: 'Agent context for scope isolation' },
+        project: { type: 'string', description: 'Project context for scope isolation' },
+        limit: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'memory_consolidate',
+    description: 'Consolidate LocalBotz Agent Memory: dedupe, merge near-dupes, episodic summary proposals, decay/archive stale, conflict detection. Dry-run by default; applying needs approved=true after the user agrees.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        approved: { type: 'boolean', description: 'True only after the user approved applying the dry-run report' },
+      },
+    },
+  },
+  {
+    name: 'memory_benchmark',
+    description: 'Run the built-in Agent Memory recall benchmark (seeded sample set, real memories untouched): hit rate@k and latency.',
+    inputSchema: {
+      type: 'object',
+      properties: { k: { type: 'number', description: 'Top-k cutoff (default 5)' } },
     },
   },
   {
@@ -276,6 +313,22 @@ const TOOLS = [
       employee: { type: 'string', description: 'Employee @handle' },
       model: { type: 'string', description: 'New hub alias or model, e.g. hub-quality' } },
       required: ['employee', 'model'] },
+  },
+  {
+    name: 'track_log',
+    description: 'Log life tracking (water, nutrition, sleep, workout, spending, habits) from plain text like "drank 500ml water". Without confirmed=true it returns a proposal for the user to confirm — nothing is saved. After user confirms, call again with confirmed=true and the proposal.',
+    inputSchema: { type: 'object', properties: {
+      text: { type: 'string', description: 'What happened, in plain words' },
+      confirmed: { type: 'boolean', description: 'True only after user confirmed the proposal' },
+      proposal: { type: 'object', description: 'Proposal returned by the first call' } },
+      required: ['text'] },
+  },
+  {
+    name: 'track_query',
+    description: 'Ask a question over local life-tracking data (spending by category, water this week, sleep average). Safe validated query — no raw SQL.',
+    inputSchema: { type: 'object', properties: {
+      question: { type: 'string', description: 'Natural-language question' } },
+      required: ['question'] },
   },
 ];
 
@@ -417,7 +470,10 @@ async function callTool(name, args = {}) {
     case 'memory_search':
     case 'memory_add':
     case 'memory_list':
-    case 'memory_forget': {
+    case 'memory_forget':
+    case 'memory_graph':
+    case 'memory_consolidate':
+    case 'memory_benchmark': {
       // Agent Memory lives in the LocalBotz sidecar (local SQLite).
       const data = await sidecarFetch('/memory/mcp', { tool: name, args });
       let text;
@@ -431,6 +487,18 @@ async function callTool(name, args = {}) {
           : 'No memories stored yet.';
       } else if (name === 'memory_add') {
         text = data.note || JSON.stringify(data, null, 2);
+      } else if (name === 'memory_graph') {
+        const ents = (data.entities || []).map((e) => e.name).join(', ');
+        text = `Entities: ${ents || 'none'}\nEdges: ${(data.edges || []).length}` +
+          ((data.memories || []).length
+            ? '\n' + data.memories.map((m) => `- ${m.title}: ${m.content}`).join('\n') : '');
+      } else if (name === 'memory_consolidate') {
+        text = `${data.dry_run ? 'Dry run' : 'Applied'}: examined ${data.examined}, ` +
+          `${(data.actions || []).length} action(s) ${JSON.stringify(data.counts || {})}` +
+          (data.note ? `\n${data.note}` : '');
+      } else if (name === 'memory_benchmark') {
+        text = `Hit rate@${data.k}: ${Math.round((data.hit_rate_at_k || 0) * 100)}% ` +
+          `(${data.hits}/${data.total}), mean latency ${data.mean_latency_ms} ms.`;
       } else {
         text = data.needs_approval
           ? `${data.note}\nWould delete: [${data.memory.kind}/${data.memory.scope}] ${data.memory.title}: ${data.memory.content}`
@@ -461,6 +529,16 @@ async function callTool(name, args = {}) {
           ? data.sheets.map((sh) => `- ${sh.title} (${sh.page_count} pages, ${sh.annotation_count} annotations, ${sh.pending_pages} pending, ${sh.changed_pages} changed) id ${sh.id}`).join('\n')
           : 'No feedback sheets yet.')
         : JSON.stringify(data, null, 2);
+      return { text, data };
+    }
+    case 'track_log':
+    case 'track_query': {
+      const data = await sidecarFetch('/track/mcp', { tool: name, args });
+      const text = data.needs_confirm
+        ? `Confirm before saving: ${data.proposal.tracker_name || data.proposal.tracker_id} ${data.proposal.value} (${data.proposal.note || ''}). ${data.note}`
+        : data.entry
+          ? `Logged ${data.entry.tracker_id}: ${data.entry.value} on ${data.entry.date}.`
+          : (data.answer || JSON.stringify(data, null, 2));
       return { text, data };
     }
     case 'employee_list': {
