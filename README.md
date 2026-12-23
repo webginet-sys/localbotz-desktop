@@ -541,6 +541,16 @@ Please read [SECURITY.md](SECURITY.md) before reporting vulnerabilities.
 Developer details live in [docs/developer-guide.md](docs/developer-guide.md)
 and [MERGE_NOTES.md](MERGE_NOTES.md).
 
+Run the sidecar tests (the shipped sidecar is stdlib-only; these are
+test-only dependencies, and the signing keypair the tests use is
+generated ephemerally per run — see
+`sidecar/tests/signing_key_fixture.py`):
+
+```sh
+python3 -m pip install -r requirements-dev.txt
+python3 -m pytest sidecar/tests -q
+```
+
 ## License
 
 [MIT](LICENSE) © Webginet Enterprise Private Limited.

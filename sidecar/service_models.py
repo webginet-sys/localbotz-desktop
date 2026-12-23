@@ -51,19 +51,53 @@ ROLES = (
 )
 
 # Per-task defaults. Advanced overrides may re-point any of these.
+# ``active`` is honest wiring status: only tasks with a real call site
+# that routes through chat_for_task are active. The rest are saved
+# preferences for when a call site exists — the UI must say
+# "not yet active" for them instead of implying they already steer
+# the app (chat/coding/research use their own explicit model pickers,
+# which an override must not silently trump).
 TASKS = (
-    {"id": "writing", "label": "Writing", "role": "main"},
-    {"id": "reasoning", "label": "Reasoning", "role": "main"},
-    {"id": "coding", "label": "Coding", "role": "main"},
-    {"id": "research", "label": "Research", "role": "main"},
-    {"id": "planning", "label": "Planning", "role": "main"},
-    {"id": "naming", "label": "Naming / titles", "role": "flash"},
-    {"id": "translation", "label": "Translation", "role": "flash"},
-    {"id": "compression", "label": "Compression", "role": "flash"},
+    {"id": "writing", "label": "Writing", "role": "main",
+     "active": True,
+     "used_by": "Office draft and rewrite actions"},
+    {"id": "reasoning", "label": "Reasoning", "role": "main",
+     "active": False,
+     "used_by": "Not yet active — chat uses the model you pick "
+                "in the composer"},
+    {"id": "coding", "label": "Coding", "role": "main",
+     "active": False,
+     "used_by": "Not yet active — Coding Agent uses its own "
+                "model picker"},
+    {"id": "research", "label": "Research", "role": "main",
+     "active": False,
+     "used_by": "Not yet active — research agents use the model "
+                "set on the agent/employee"},
+    {"id": "planning", "label": "Planning", "role": "main",
+     "active": True,
+     "used_by": "Browser Agent step planning"},
+    {"id": "naming", "label": "Naming / titles", "role": "flash",
+     "active": False,
+     "used_by": "Not yet active — no automatic title/naming "
+                "call site yet"},
+    {"id": "translation", "label": "Translation", "role": "flash",
+     "active": False,
+     "used_by": "Not yet active — no built-in translation "
+                "call site yet"},
+    {"id": "compression", "label": "Compression", "role": "flash",
+     "active": False,
+     "used_by": "Not yet active — no context-compression "
+                "call site yet"},
     {"id": "memory_extraction", "label": "Memory extraction",
-     "role": "flash"},
-    {"id": "summarization", "label": "Summarization", "role": "flash"},
-    {"id": "classification", "label": "Classification", "role": "flash"},
+     "role": "flash", "active": True,
+     "used_by": "Agent Memory auto-capture"},
+    {"id": "summarization", "label": "Summarization", "role": "flash",
+     "active": True,
+     "used_by": "Office summarize/clean and Browser Agent "
+                "page summaries"},
+    {"id": "classification", "label": "Classification", "role": "flash",
+     "active": True,
+     "used_by": "Life Tracking quick-log parsing"},
 )
 
 TASK_IDS = tuple(t["id"] for t in TASKS)
@@ -268,20 +302,24 @@ def resolve_task(config: dict, task: str) -> dict:
     task_def = next((t for t in TASKS if t["id"] == task), None)
     default_role = task_def["role"] if task_def else "main"
     override = (config.get("overrides") or {}).get(task) or {}
+    activity = {"active": bool(task_def and task_def.get("active")),
+                "used_by": (task_def or {}).get("used_by", "")}
     mode = override.get("mode") or f"follow-{default_role}"
     if mode == "off":
         return {"task": task, "enabled": False, "model": "",
-                "role": default_role, "source": "override:off"}
+                "role": default_role, "source": "override:off",
+                **activity}
     if mode == "specific":
         model = _clean_model(override.get("model"))
         return {"task": task, "enabled": bool(model), "model": model,
-                "role": default_role, "source": "override:specific"}
+                "role": default_role, "source": "override:specific",
+                **activity}
     role = "flash" if mode == "follow-flash" else "main"
     resolved = resolve_role(config, role)
     return {"task": task, "enabled": resolved["enabled"],
             "model": resolved["model"], "role": role,
             "source": f"override:{mode}" if override
-            else f"default:{role}"}
+            else f"default:{role}", **activity}
 
 
 def advanced_summary(config: dict, role: str) -> str:
@@ -379,6 +417,24 @@ def sync_memory_embedding(sidecar, config: dict) -> None:
             {"embedding_model": _clean_model(config.get("embedding"))})
     except Exception:
         pass
+
+
+def browser_task_for_messages(messages: list[dict]) -> str:
+    """Which service task a Browser Agent chat call is.
+
+    Browser Agent injects one chat_fn for both step planning and
+    page summarising; its planning prompt is the stable marker
+    ("You plan browser tasks" / "Plan a web task as JSON only").
+    Everything else from that module is a page summary.
+    """
+    for message in messages or []:
+        if not isinstance(message, dict):
+            continue
+        content = str(message.get("content") or "")
+        if content.startswith("You plan browser tasks") or \
+                content.startswith("Plan a web task as JSON only"):
+            return "planning"
+    return "summarization"
 
 
 def chat_for_task(sidecar, task: str, messages: list[dict],

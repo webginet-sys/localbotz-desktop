@@ -829,11 +829,18 @@ export default function Models() {
           </select>
         </div>
         <div>
-          <label className="label" htmlFor="router-strong">Strong model — planning</label>
+          <label className="label" htmlFor="router-strong">
+            Strong model — planning{" "}
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900 dark:text-amber-200">
+              Not yet active
+            </span>
+          </label>
           <select
             id="router-strong"
             className="input"
             value={settings.routerStrongModel}
+            disabled
+            aria-describedby="router-strong-note"
             onChange={(e) => update({ routerStrongModel: e.target.value })}
           >
             <option value="">Auto — largest installed model</option>
@@ -843,9 +850,17 @@ export default function Models() {
           </select>
         </div>
         <p className="text-sm text-gray-500">
-          The router picks a model per step unless you choose one in the
-          composer. “App default” in the composer uses the fast model when it
-          is installed, otherwise the smallest installed model.
+          There is no per-step router yet: a run uses the one model you
+          choose in the composer for every step. “App default” uses the
+          fast model above when it is installed, otherwise the smallest
+          installed model.
+        </p>
+        <p id="router-strong-note" className="text-sm text-gray-500">
+          The strong/planning model is not wired into the agent yet, so
+          it is disabled — a previously saved value is kept but unused.
+          For planning quality today, pick a stronger model in the
+          composer, or set Settings → Service model → Planning (used by
+          Browser Agent planning).
         </p>
       </Section>
 

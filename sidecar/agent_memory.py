@@ -2072,7 +2072,7 @@ class MemoryStore:
                     "detail": f"Unused for {age} days."})
 
         report = {
-            "dry_run": bool(dry_run), "at": _now_iso(),
+            "dry_run": bool(dry_run), "at": moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
             "examined": len(memories), "actions": actions,
             "counts": {},
             "proposals": len(conflict_proposals)
@@ -2146,7 +2146,7 @@ class MemoryStore:
         if last and str(last.get("at") or "")[:10] == \
                 moment.strftime("%Y-%m-%d"):
             return None
-        return self.consolidate(dry_run=False)
+        return self.consolidate(dry_run=False, now=moment.isoformat())
 
     # -- benchmark ---------------------------------------------------------
     BENCHMARK_SAMPLES = [

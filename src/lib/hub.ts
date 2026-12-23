@@ -237,6 +237,13 @@ declare global {
 
 export async function getHubInfo(): Promise<HubInfo> {
   if (cached) return cached;
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    cached = (await invoke("get_hub_info")) as HubInfo;
+    return cached;
+  } catch {
+    /* not in Tauri, or command missing — try the global, then dev */
+  }
   const invoke = window.__TAURI__?.core?.invoke;
   if (invoke) {
     try {

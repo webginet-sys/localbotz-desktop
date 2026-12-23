@@ -14,6 +14,8 @@ export interface SidecarInfo {
   url: string;
   token: string;
   available: boolean;
+  log_path?: string;
+  error?: string;
 }
 
 let cached: SidecarInfo | null = null;
@@ -25,6 +27,16 @@ declare global {
 }
 
 async function tauriInvoke<T>(cmd: string): Promise<T | null> {
+  // Prefer the official API package; the __TAURI__ global only
+  // exists when app.withGlobalTauri is set, and relying on it alone
+  // left the frontend with no sidecar token (every call 401 /
+  // "Failed to fetch") in the packaged Windows build.
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return (await invoke(cmd)) as T;
+  } catch {
+    /* not running inside Tauri (vite dev) or command missing */
+  }
   const invoke = window.__TAURI__?.core?.invoke;
   if (!invoke) return null;
   try {
@@ -51,20 +63,52 @@ export async function getSidecarInfo(): Promise<SidecarInfo> {
   return cached;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 export async function request<T>(
   method: string,
   path: string,
   body?: unknown,
 ): Promise<T> {
-  const info = await getSidecarInfo();
-  const res = await fetch(info.url + path, {
-    method,
-    headers: {
-      "Content-Type": "application/json",
-      ...(info.token ? { Authorization: `Bearer ${info.token}` } : {}),
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
+  // The packaged sidecar is a PyInstaller one-file binary: first
+  // launch unpacks it and antivirus scans it, so it can take a
+  // while to answer. Retry safe (GET) requests for ~20s instead of
+  // failing the whole UI with "Failed to fetch", refreshing the
+  // sidecar info each time in case the shell picked a fallback port.
+  const attempts = method === "GET" ? 10 : 1;
+  let res: Response | null = null;
+  let lastError: unknown = null;
+  let lastLogPath = "";
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    if (attempt > 0) {
+      cached = null;
+      await sleep(Math.min(500 * attempt, 3000));
+    }
+    const info = await getSidecarInfo();
+    lastLogPath = info.log_path || lastLogPath;
+    try {
+      res = await fetch(info.url + path, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+          ...(info.token ? { Authorization: `Bearer ${info.token}` } : {}),
+        },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      break;
+    } catch (e) {
+      lastError = e;
+    }
+  }
+  if (!res) {
+    throw new Error(
+      "Local services did not start. Close LocalBotz, wait a few " +
+        "seconds and reopen it. If it keeps happening, send the log " +
+        (lastLogPath ? `at ${lastLogPath} ` : "file (logs\\sidecar.log) ") +
+        "to support. " +
+        `(${(lastError as Error)?.message || "Failed to fetch"})`,
+    );
+  }
   const text = await res.text();
   let data: unknown = {};
   try {

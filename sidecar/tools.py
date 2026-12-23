@@ -168,81 +168,112 @@ def emergency_stopped(sidecar) -> dict:
 # ---------------------------------------------------------------- tool groups
 #
 # Design doc section 6 lists 12 tool groups with a default permission
-# each. Only three groups have real tools today (File operations,
-# Terminal and processes, Documents — via create_artifact). The rest
-# name the planned tools from the doc's examples and are marked
-# available=False, so the UI shows them as "not available yet" instead
-# of pretending the tools exist. A group with no real tools can never
-# be enabled, whatever the stored toggle says.
+# each. Three groups are real agent tools today (File operations,
+# Terminal and processes, Documents — via create_artifact); only
+# those are ``available`` (toggleable, offered to the model).
+# Several other capabilities have since been built as their own
+# pages/modules (Browser Agent, messaging, routines/cron, skills,
+# connectors/MCP, team sub-agents) but are NOT tools the chat agent
+# can call, so they are ``status="built"`` with a page link and no
+# fake toggle. The rest stay honestly ``status="planned"``.
 
 TOOL_GROUPS = [
     {"name": "File operations", "permission": "Workspace folder only",
-     "available": True,
+     "available": True, "status": "agent", "page": None,
+     "note": "Agent tools, controlled by this switch.",
      "tools": ["read_file", "list_dir", "search_files", "write_file", "delete_file"]},
     {"name": "Terminal and processes", "permission": "Ask each time",
-     "available": True,
+     "available": True, "status": "agent", "page": None,
+     "note": "Agent tool, controlled by this switch.",
      "tools": ["run_shell"]},
     {"name": "Browser automation", "permission": "Ask each time",
-     "available": False,
+     "available": False, "status": "built", "page": "browseragent",
+     "note": "Built as the Browser Agent page (plan, fetch and "
+             "summarise pages; clicking/typing needs a connected "
+             "browser engine). Not a chat-agent tool, so this "
+             "switch does not control it.",
      "tools": ["navigate", "snapshot", "interact", "tabs"]},
     {"name": "Web search and scraping", "permission": "Allowed",
-     "available": False,
+     "available": False, "status": "built", "page": "builtintools",
+     "note": "Built: page fetch/read in Built-in Tools and web "
+             "tasks in Browser Agent. Not a chat-agent tool, so "
+             "this switch does not control it.",
      "tools": ["search", "fetch_page"]},
     {"name": "Connectors and MCP", "permission": "Per connector",
-     "available": False,
+     "available": False, "status": "built", "page": "connectors",
+     "note": "Built as the Connectors page and Library MCP tab. "
+             "Each connector keeps its own permission; this switch "
+             "does not control them.",
      "tools": ["connect", "disconnect", "call_server_tool"]},
     {"name": "Messaging", "permission": "Off until connected",
-     "available": False,
+     "available": False, "status": "built", "page": "library",
+     "note": "Built in Library → Messaging (Telegram/Discord "
+             "checks; WhatsApp setup guidance) and Bots. Not a "
+             "chat-agent tool, so this switch does not control it.",
      "tools": ["send_message", "read_messages"]},
     {"name": "Cron jobs", "permission": "Allowed",
-     "available": False,
+     "available": False, "status": "built", "page": "routines",
+     "note": "Built as Routines (scheduled runs). Not a chat-agent "
+             "tool, so this switch does not control it.",
      "tools": ["create_routine", "list_routines", "pause_routine"]},
     {"name": "Task delegation", "permission": "Allowed",
-     "available": False,
+     "available": False, "status": "built", "page": "teamchat",
+     "note": "Built as Team Chat / Fleet / Super-Agents sub-agents. "
+             "The chat agent cannot start a sub-agent itself yet.",
      "tools": ["start_subagent"]},
     {"name": "Task planning and session search", "permission": "Allowed",
-     "available": False,
+     "available": False, "status": "planned", "page": "tasks",
+     "note": "Tasks and Goals pages exist, but agent todo-list and "
+             "session-search tools are not built yet.",
      "tools": ["todo_list", "search_sessions"]},
     {"name": "Skills", "permission": "Allowed",
-     "available": False,
+     "available": False, "status": "built", "page": "skills",
+     "note": "Built as the Skills page (install, import and manage "
+             "skills). Not a chat-agent tool, so this switch does "
+             "not control it.",
      "tools": ["list_skills", "view_skill", "add_skill", "manage_skills"]},
     {"name": "Documents, slide decks, design", "permission": "Workspace folder only",
-     "available": True,
+     "available": True, "status": "agent", "page": None,
+     "note": "Agent tool, controlled by this switch.",
      "tools": ["create_artifact"]},
     {"name": "Devices", "permission": "Off",
-     "available": False,
+     "available": False, "status": "planned", "page": None,
+     "note": "Not built yet — no device/simulator tools.",
      "tools": ["ios_simulator", "android_adb"]},
 ]
 
 _GROUP_BY_NAME = {g["name"]: g for g in TOOL_GROUPS}
 
-# Plain descriptions for the planned tools (from the doc's examples).
-# Real tools use their TOOL_DEFS description instead.
-_PLANNED_TOOL_DESCRIPTIONS = {
-    "navigate": "Planned: open a page in the browser. Not built yet.",
-    "snapshot": "Planned: read what is on the page now. Not built yet.",
-    "interact": "Planned: click or type on the page. Not built yet.",
-    "tabs": "Planned: list and switch browser tabs. Not built yet.",
-    "search": "Planned: search the web. Not built yet.",
-    "fetch_page": "Planned: fetch a web page and read its text. Not built yet.",
-    "connect": "Planned: connect a connector. Not built yet.",
-    "disconnect": "Planned: disconnect a connector. Not built yet.",
-    "call_server_tool": "Planned: call a tool on an MCP server. Not built yet.",
-    "send_message": "Planned: send a message on Telegram, Discord or WhatsApp. Not built yet.",
-    "read_messages": "Planned: read messages on Telegram, Discord or WhatsApp. Not built yet.",
-    "create_routine": "Planned: create a scheduled routine. Not built yet.",
-    "list_routines": "Planned: list scheduled routines. Not built yet.",
-    "pause_routine": "Planned: pause a scheduled routine. Not built yet.",
-    "start_subagent": "Planned: start a sub-agent for part of a task. Not built yet.",
+# Plain descriptions for tools that live outside the chat agent
+# (built pages/modules) or are still planned. Real agent tools use
+# their TOOL_DEFS description instead.
+_GROUP_TOOL_DESCRIPTIONS = {
+    "navigate": "Browser Agent: plan and fetch a page (real clicking needs a connected browser engine).",
+    "snapshot": "Browser Agent: read the fetched page text.",
+    "interact": "Browser Agent: click/type steps need a connected browser engine (CDP).",
+    "tabs": "Browser Agent runs one task at a time; no tab list tool yet.",
+    "search": "Browser Agent web tasks and Built-in Tools page fetch.",
+    "fetch_page": "Built-in Tools / Browser Agent: fetch a page and read its text.",
+    "connect": "Connectors page: connect a connector with its own permission.",
+    "disconnect": "Connectors page: disconnect a connector.",
+    "call_server_tool": "Library → MCP: call tools on a configured MCP server.",
+    "send_message": "Library → Messaging / Bots: send via a connected bot (approval rules apply there).",
+    "read_messages": "Library → Messaging: connection checks and bot status.",
+    "create_routine": "Routines page: create a scheduled routine.",
+    "list_routines": "Routines page: list scheduled routines.",
+    "pause_routine": "Routines page: pause a scheduled routine.",
+    "start_subagent": "Team Chat / Fleet / Super-Agents run sub-agents; the chat agent cannot start one itself yet.",
     "todo_list": "Planned: keep a todo list for the task. Not built yet.",
     "search_sessions": "Planned: search past sessions. Not built yet.",
-    "list_skills": "Planned: list installed skills. Not built yet.",
-    "view_skill": "Planned: show one skill's instructions. Not built yet.",
-    "add_skill": "Planned: add a skill. Not built yet.",
-    "manage_skills": "Planned: edit or remove a skill. Not built yet.",
+    "list_skills": "Skills page: list installed skills.",
+    "view_skill": "Skills page: show one skill's instructions.",
+    "add_skill": "Skills page / Add from link: install a skill.",
+    "manage_skills": "Skills page: edit or remove a skill.",
     "ios_simulator": "Planned: drive an iOS simulator. Not built yet.",
     "android_adb": "Planned: drive an Android device with adb. Not built yet.",
 }
+# Back-compat alias (older imports/tests may use the old name).
+_PLANNED_TOOL_DESCRIPTIONS = _GROUP_TOOL_DESCRIPTIONS
 
 TOOL_GROUP_SETTINGS_KEY = "tool_groups"
 
@@ -275,12 +306,16 @@ def _group_view(sidecar, group: dict, stored: dict | None = None) -> dict:
         "name": group["name"],
         "permission": group["permission"],
         "available": group["available"],
+        "status": group.get("status",
+                            "agent" if group["available"] else "planned"),
+        "page": group.get("page"),
+        "note": group.get("note", ""),
         "enabled": _group_enabled(sidecar, group, stored),
         "tools": list(group["tools"]),
         "descriptions": {
             name: (TOOL_BY_NAME[name]["description"]
                    if name in TOOL_BY_NAME
-                   else _PLANNED_TOOL_DESCRIPTIONS.get(
+                   else _GROUP_TOOL_DESCRIPTIONS.get(
                        name, "Planned — not built yet."))
             for name in group["tools"]},
     }

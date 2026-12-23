@@ -12,6 +12,7 @@
 """
 import asyncio
 import json
+import os
 import subprocess
 import sys
 import time
@@ -21,8 +22,11 @@ SIDECAR = "http://127.0.0.1:18721"
 GATEWAY = "http://127.0.0.1:18099"
 APP = "http://127.0.0.1:1420/"
 TOKEN = "test-m2-sidecar-token"
-VENV = "/home/hatch/workspace/.scratch/lb-license-venv/bin/python"
-KEY = "/home/hatch/workspace/.scratch/lb-test-signing-key.pem"
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "sidecar", "tests"))
+from signing_key_fixture import private_key, public_key_b64  # noqa: E402
+# ^ ephemeral TEST-ONLY keypair (sidecar/tests/signing_key_fixture.py);
+# set LOCALBOTZ_TEST_SIGNING_KEY_FILE to a live test gateway's PEM
+# when this script must verify against that gateway instead.
 
 
 def req(method, url, body=None, headers=None):
@@ -56,9 +60,7 @@ def fresh_code():
 def craft_expired_token(device_hash):
     """Mint a token with offline_until yesterday, signed with the TEST key."""
     import jwt
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
-
-    key = load_pem_private_key(open(KEY, "rb").read(), None)
+    key = private_key()
     now = int(time.time())
     claims = {
         "sub": "ws_17aadf8a", "license_id": "lic_4c96f487c0d2", "plan": "pro",

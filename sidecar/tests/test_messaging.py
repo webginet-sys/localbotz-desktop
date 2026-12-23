@@ -4,7 +4,8 @@ disconnect / test per service, and the Free-plan gate.
 Network is mocked — no real HTTP to Telegram/Discord. The gate test
 uses library_limits with minted tokens, like test_bots.py.
 
-Run:  /home/hatch/workspace/.scratch/lb-license-venv/bin/python -m pytest sidecar/tests/test_messaging.py -q
+Run:  python3 -m pip install -r requirements-dev.txt && \
+        python3 -m pytest sidecar/tests/test_messaging.py -q
 """
 
 import json
@@ -15,6 +16,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import jwt  # noqa: E402
 
@@ -26,7 +28,9 @@ from messaging import (connect_service, disconnect_service, get_messaging,  # no
 
 check_service = messaging.test_service
 
-_TEST_KEY = Path("/home/hatch/workspace/.scratch/lb-test-signing-key.pem").read_bytes()
+from signing_key_fixture import private_key_pem  # noqa: E402
+
+_TEST_KEY = private_key_pem()  # ephemeral TEST-ONLY keypair, see fixture
 TOKEN = "123456:ABC-test-token"
 
 

@@ -18,8 +18,8 @@ gateway down, tampered manifest), routines CRUD + pause/resume +
 run-now + run log, webhook auth, launch at login, delete-all, and
 unauthenticated 401s.
 
-Run:  /home/hatch/workspace/.scratch/lb-license-venv/bin/python \
-        -m pytest sidecar/tests/test_bots_routines_api.py -q
+Run:  python3 -m pip install -r requirements-dev.txt && \
+        python3 -m pytest sidecar/tests/test_bots_routines_api.py -q
 """
 
 import base64
@@ -39,34 +39,24 @@ import jwt
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bot_templates  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 SIDECAR_PY = ROOT / "sidecar" / "localbotz_sidecar.py"
-TEST_KEY_PEM = Path("/home/hatch/workspace/.scratch/lb-test-signing-key.pem")
+from signing_key_fixture import (  # noqa: E402
+    private_key, private_key_path, private_key_pem, public_key_b64,
+    using_external_key)
 TEST_GATEWAY = "http://127.0.0.1:18099"
 TOKEN = "test-token"
 MOCK_REPLY = "Routine reply from the mock model."
 MOCK_TOKENS = 21  # mock: 12 prompt + 9 eval
 
-# Corrected TEST Ed25519 public key (DER SPKI base64), derived from
-# /home/hatch/workspace/.scratch/lb-test-signing-key.pem — verified
-# against the PEM at import time below.
-TEST_KEY_B64 = "MCowBQYDK2VwAyEAoFdarmmnDpRvZcd41vYvKHFBPOohvO+OVVRuk0ZfaYE="
-
-
-def _test_key_b64() -> str:
-    from cryptography.hazmat.primitives.serialization import (
-        Encoding, PublicFormat, load_pem_private_key)
-    key = load_pem_private_key(TEST_KEY_PEM.read_bytes(), None)
-    return base64.b64encode(key.public_key().public_bytes(
-        Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()
-
-
-# The corrected key must be the one the PEM derives; a mismatch here
-# means every signed-token/templates test below is testing the wrong key.
-assert _test_key_b64() == TEST_KEY_B64, "TEST key b64 does not match the PEM"
+# Public half of the ephemeral TEST-ONLY keypair (see
+# signing_key_fixture.py) — the sidecar subprocesses verify tokens
+# and manifests against this, tests sign with the private half.
+TEST_KEY_B64 = public_key_b64()
 
 
 # ---------------------------------------------------------------- mock Ollama
@@ -143,7 +133,7 @@ def _mint(bots=None, routines=None, plan="free", exp=None, offline_until=None):
         "offline_until": (offline_until if offline_until is not None
                           else now + 7 * 86400),
     }
-    return jwt.encode(claims, TEST_KEY_PEM.read_bytes(), algorithm="EdDSA",
+    return jwt.encode(claims, private_key_pem(), algorithm="EdDSA",
                       headers={"kid": "test-1"})
 
 
@@ -262,9 +252,7 @@ PACK = [
 
 
 def _sign(payload: dict) -> dict:
-    from cryptography.hazmat.primitives.serialization import (
-        load_pem_private_key)
-    key = load_pem_private_key(TEST_KEY_PEM.read_bytes(), None)
+    key = private_key()
     canonical = json.dumps(payload, sort_keys=True,
                            separators=(",", ":")).encode()
     return {**payload,
@@ -328,16 +316,28 @@ def live_gateway():
     otherwise rebuild its fixtures and start it. Skips the live test
     only when the gateway cannot be started here at all."""
     if _gateway_up():
+        if not using_external_key():
+            # The running gateway signs with its own key, which the
+            # ephemeral test keypair cannot verify.
+            pytest.skip(
+                "test gateway is running with its own key; set "
+                "LOCALBOTZ_TEST_SIGNING_KEY_FILE to its PEM to run")
         yield True
         return
-    gw_dir = Path("/home/hatch/workspace/.scratch/lb-test-gateway")
+    gw_dir = Path(os.environ.get(
+        "LOCALBOTZ_TEST_GATEWAY_DIR",
+        str(Path.home() / "workspace" / ".scratch" / "lb-test-gateway")))
+    if not (gw_dir / "setup.py").is_file():
+        pytest.skip(
+            "no test gateway checkout (set LOCALBOTZ_TEST_GATEWAY_DIR); "
+            "the stub-gateway templates tests cover this path")
     setup = subprocess.run(
         [sys.executable, str(gw_dir / "setup.py")],
         capture_output=True, text=True, timeout=120)
     assert setup.returncode == 0, setup.stderr[-500:]
     env = dict(os.environ)
     env.update({
-        "LICENSE_SIGNING_KEY_FILE": str(TEST_KEY_PEM),
+        "LICENSE_SIGNING_KEY_FILE": str(private_key_path()),
         "JWT_SECRET": "test-jwt-secret",
         "ADMIN_TOKEN": "test-admin-token",
         "PREMIUM_API_TOKEN": "test-premium-token",

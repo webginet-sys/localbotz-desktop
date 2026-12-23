@@ -229,13 +229,13 @@ export default function General() {
         </div>
         <div className="border-t border-gray-100 dark:border-slate-800">
           <CardRow
-            label="Automatic updates"
-            hint="Download updates in the background when they are available."
+            label="Check for updates automatically"
+            hint="Check-only: looks for a newer version and tells you. Nothing is downloaded or installed without you (Settings > About)."
             control={
               <Toggle
                 checked={settings.autoUpdateCheck}
                 onChange={(v) => void update({ autoUpdateCheck: v })}
-                label="Automatic updates"
+                label="Check for updates automatically"
               />
             }
           />
@@ -290,8 +290,8 @@ export default function General() {
 
       <div className="card space-y-1">
         <CardRow
-          label="Language"
-          hint="Replies and the interface follow this language."
+          label="Reply language"
+          hint="Agent replies follow this language (saved as a marked instruction line in Settings > Memory). The interface itself stays in English for now."
           control={
             <select
               className="input !w-auto"
@@ -330,12 +330,13 @@ export default function General() {
         <div className="border-t border-gray-100 dark:border-slate-800">
           <CardRow
             label="Link previews"
-            hint="Show a preview card for links in chats."
+            hint="Planned — chats do not show link preview cards yet, so this switch is disabled and changes nothing."
             control={
               <Toggle
                 checked={settings.linkPreviews}
-                onChange={(v) => void update({ linkPreviews: v })}
-                label="Link previews"
+                onChange={() => {}}
+                label="Link previews (planned, not available yet)"
+                disabled
               />
             }
           />

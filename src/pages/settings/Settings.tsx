@@ -25,6 +25,10 @@ import PrivacyMasking from "./PrivacyMasking";
 import Labels from "./Labels";
 import Workspaces from "../Workspaces";
 
+const KNOWN_PAGES = new Set(
+  [...SETTINGS_PAGES, ...SETTINGS_PAGES_MORE].map((p) => p.id),
+);
+
 /** Settings shell: left nav (General / Chat / Storage / Network /
  * Usage / About first, then the rest of LocalBotz settings),
  * content cards on the right. */
@@ -88,6 +92,23 @@ export default function Settings({
         {page === "devices" && <Devices />}
         {page === "keyboard" && <Keyboard />}
         {page === "about" && <About />}
+        {!KNOWN_PAGES.has(page) && (
+          <div className="mx-auto max-w-3xl px-6 py-8">
+            <div className="card">
+              <h1 className="page-title">Unknown settings page</h1>
+              <p className="page-sub">
+                There is no settings page called “{page}”. It may have been
+                renamed or removed.
+              </p>
+              <button
+                className="btn-primary mt-4"
+                onClick={() => onNavigate("general")}
+              >
+                Go to General settings
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

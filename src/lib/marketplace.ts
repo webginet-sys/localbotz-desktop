@@ -14,6 +14,8 @@ export interface CatalogEntry {
   description: string; author: string; version: string;
   tags: string[]; sample: boolean; source: string;
   rating: number | null; rating_count: number;
+  rating_is_sample?: boolean; your_rating?: number | null;
+  your_rating_count?: number;
   activity: { installs: number | null; updated_at: string };
   stability: "stable" | "beta" | "experimental";
   checksum: string; installed: boolean;

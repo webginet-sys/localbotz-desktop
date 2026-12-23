@@ -39,6 +39,10 @@ struct SidecarInfo {
     url: String,
     token: String,
     available: bool,
+    /// Where the sidecar/shell logs live, for support messages.
+    log_path: String,
+    /// Plain-words startup problem, empty when healthy.
+    error: String,
 }
 
 /// The running sidecar, however it was launched.
@@ -210,6 +214,37 @@ fn find_sidecar() -> Option<(PathBuf, Vec<String>)> {
     None
 }
 
+/// First free loopback port at or after `preferred`. A stale
+/// sidecar from a previous run (or another app) holding 18721 used
+/// to make the new sidecar crash on bind while health checks hit
+/// the old process with the wrong token.
+fn free_port(preferred: u16) -> u16 {
+    for port in preferred..preferred.saturating_add(50) {
+        if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+    preferred
+}
+
+/// Append a line to the shell log next to the sidecar log, so a
+/// packaged-build startup failure leaves evidence on disk (the
+/// windowed build has no console for eprintln!).
+fn shell_log(app: &tauri::App, msg: &str) {
+    eprintln!("{msg}");
+    if let Ok(dir) = app.path().app_data_dir() {
+        let logs = dir.join("logs");
+        let _ = std::fs::create_dir_all(&logs);
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(logs.join("shell.log"))
+        {
+            let _ = writeln!(f, "{msg}");
+        }
+    }
+}
+
 fn wait_for_health(port: u16, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
@@ -235,11 +270,19 @@ fn wait_for_health(port: u16, timeout: Duration) -> bool {
 }
 
 fn main() {
-    let port = sidecar_port();
+    let port = if std::env::var("LOCALBOTZ_SIDECAR_PORT").is_ok() {
+        sidecar_port()
+    } else {
+        free_port(sidecar_port())
+    };
     let token = random_token();
     let url = format!("http://127.0.0.1:{}", port);
 
-    let hub_port_value = hub_port();
+    let hub_port_value = if std::env::var("LOCALBOTZ_HUB_PORT").is_ok() {
+        hub_port()
+    } else {
+        free_port(hub_port())
+    };
     let hub_token = random_token();
     let hub_url = format!("http://127.0.0.1:{}", hub_port_value);
     let state = AppState {
@@ -248,12 +291,16 @@ fn main() {
             url,
             token,
             available: false,
+            log_path: String::new(),
+            error: String::new(),
         }),
         hub: Mutex::new(None),
         hub_info: Mutex::new(SidecarInfo {
             url: hub_url,
             token: hub_token,
             available: false,
+            log_path: String::new(),
+            error: String::new(),
         }),
     };
 
@@ -279,62 +326,108 @@ fn main() {
                 .token
                 .clone();
             let resource_dir = effective_resource_dir(app);
+            let log_path = app
+                .path()
+                .app_data_dir()
+                .map(|d| d.join("logs").join("sidecar.log"))
+                .unwrap_or_else(|_| PathBuf::from("sidecar.log"));
+            if let Some(parent) = log_path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            shell_log(
+                app,
+                &format!("LocalBotz shell starting sidecar on port {port}; log: {}", log_path.display()),
+            );
 
             let mut child: Option<SidecarChild> = None;
-            if let Ok(cmd) = app.shell().sidecar("localbotz_sidecar") {
+            let mut spawn_error = String::new();
+            // Packaged binary next to the exe first, spawned directly
+            // so stderr lands in the log file. (The shell-plugin
+            // sidecar path swallowed stderr, so crashes were silent.)
+            if let Some((path, launcher)) = find_sidecar() {
+                let mut cmd = if launcher.is_empty() {
+                    let mut c = Command::new(&path);
+                    c.arg("--port").arg(port.to_string());
+                    c
+                } else {
+                    let mut c = Command::new(&launcher[0]);
+                    c.arg(&path).arg("--port").arg(port.to_string());
+                    c
+                };
+                no_console_window(&mut cmd);
+                cmd.env("LOCALBOTZ_SIDECAR_TOKEN", &token);
+                cmd.env("LOCALBOTZ_LOG_FILE", &log_path);
                 let hub = app.state::<AppState>().hub_info.lock().unwrap().clone();
-                let mut cmd = cmd
-                    .args(["--port", &port.to_string()])
-                    .env("LOCALBOTZ_SIDECAR_TOKEN", &token)
-                    .env("LOCALBOTZ_HUB_URL", &hub.url)
-                    .env("LOCALBOTZ_HUB_TOKEN", &hub.token);
+                cmd.env("LOCALBOTZ_HUB_URL", &hub.url);
+                cmd.env("LOCALBOTZ_HUB_TOKEN", &hub.token);
                 if let Some(dir) = &resource_dir {
-                    cmd = cmd.env("LOCALBOTZ_RESOURCE_DIR", dir);
+                    cmd.env("LOCALBOTZ_RESOURCE_DIR", dir);
+                }
+                if let Ok(log_file) = std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&log_path)
+                {
+                    if let Ok(err_file) = log_file.try_clone() {
+                        cmd.stdout(log_file).stderr(err_file);
+                    }
                 }
                 match cmd.spawn() {
-                    Ok((_rx, c)) => child = Some(SidecarChild::Shell(c)),
-                    Err(e) => eprintln!("LocalBotz: packaged sidecar failed ({e}); trying dev script."),
+                    Ok(c) => child = Some(SidecarChild::Std(c)),
+                    Err(e) => {
+                        spawn_error = format!("could not start {}: {e}", path.display());
+                        shell_log(app, &format!("LocalBotz: {spawn_error}"));
+                    }
                 }
             }
             if child.is_none() {
-                if let Some((path, launcher)) = find_sidecar() {
-                    let mut cmd = if launcher.is_empty() {
-                        let mut c = Command::new(&path);
-                        c.arg("--port").arg(port.to_string());
-                        c
-                    } else {
-                        let mut c = Command::new(&launcher[0]);
-                        c.arg(&path).arg("--port").arg(port.to_string());
-                        c
-                    };
-                    no_console_window(&mut cmd);
-                    cmd.env("LOCALBOTZ_SIDECAR_TOKEN", &token);
+                if let Ok(cmd) = app.shell().sidecar("localbotz_sidecar") {
                     let hub = app.state::<AppState>().hub_info.lock().unwrap().clone();
-                    cmd.env("LOCALBOTZ_HUB_URL", &hub.url);
-                    cmd.env("LOCALBOTZ_HUB_TOKEN", &hub.token);
+                    let mut cmd = cmd
+                        .args(["--port", &port.to_string()])
+                        .env("LOCALBOTZ_SIDECAR_TOKEN", &token)
+                        .env("LOCALBOTZ_LOG_FILE", &log_path)
+                        .env("LOCALBOTZ_HUB_URL", &hub.url)
+                        .env("LOCALBOTZ_HUB_TOKEN", &hub.token);
                     if let Some(dir) = &resource_dir {
-                        cmd.env("LOCALBOTZ_RESOURCE_DIR", dir);
+                        cmd = cmd.env("LOCALBOTZ_RESOURCE_DIR", dir);
                     }
                     match cmd.spawn() {
-                        Ok(c) => child = Some(SidecarChild::Std(c)),
-                        Err(e) => eprintln!(
-                            "LocalBotz: could not start sidecar ({}): {}",
-                            path.display(),
-                            e
-                        ),
+                        Ok((_rx, c)) => child = Some(SidecarChild::Shell(c)),
+                        Err(e) => {
+                            spawn_error = format!("packaged sidecar failed: {e}");
+                            shell_log(app, &format!("LocalBotz: {spawn_error}"));
+                        }
                     }
-                } else {
-                    eprintln!("LocalBotz: sidecar not found; running without local services.");
+                } else if spawn_error.is_empty() {
+                    spawn_error = "sidecar binary not found next to the app".to_string();
+                    shell_log(app, "LocalBotz: sidecar not found; running without local services.");
                 }
             }
 
+            // PyInstaller one-file unpack + first-run antivirus scan
+            // can take well over the old 15s on Windows. The frontend
+            // also retries, so this wait mainly sets `available`.
             let available = match &child {
-                Some(_) => wait_for_health(port, Duration::from_secs(15)),
+                Some(_) => wait_for_health(port, Duration::from_secs(25)),
                 None => false,
             };
+            if !available && spawn_error.is_empty() {
+                spawn_error =
+                    "sidecar did not answer its health check (see log)".to_string();
+            }
+            shell_log(
+                app,
+                &format!("LocalBotz sidecar available={available} error={spawn_error:?}"),
+            );
             let state = app.state::<AppState>();
             *state.sidecar.lock().unwrap() = child;
-            state.sidecar_info.lock().unwrap().available = available;
+            {
+                let mut info = state.sidecar_info.lock().unwrap();
+                info.available = available;
+                info.log_path = log_path.display().to_string();
+                info.error = spawn_error;
+            }
 
             // Creator Hub sidecar (merged provider engine). Data
             // lives under the app data dir; merged mode means the

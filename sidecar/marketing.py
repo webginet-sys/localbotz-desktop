@@ -190,6 +190,83 @@ def extract_colors(css_and_html: str, limit=6) -> list:
     return [color for color, _ in ranked[:limit]]
 
 
+def _png_colors(data: bytes, limit=6) -> list:
+    """Dominant colors from a PNG using only the stdlib, so photo
+    DNA works in the packaged sidecar where Pillow may be absent.
+    Handles 8-bit grey/RGB/palette/RGBA, non-interlaced."""
+    import struct
+    import zlib
+    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return []
+    pos, idat, palette = 8, b"", []
+    width = height = depth = ctype = interlace = None
+    while pos + 8 <= len(data):
+        length = struct.unpack(">I", data[pos:pos + 4])[0]
+        kind = data[pos + 4:pos + 8]
+        chunk = data[pos + 8:pos + 8 + length]
+        if kind == b"IHDR":
+            (width, height, depth, ctype, _c, _f,
+             interlace) = struct.unpack(">IIBBBBB", chunk[:13])
+        elif kind == b"PLTE":
+            palette = [tuple(chunk[i:i + 3])
+                       for i in range(0, len(chunk) - 2, 3)]
+        elif kind == b"IDAT":
+            idat += chunk
+        elif kind == b"IEND":
+            break
+        pos += 12 + length
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(ctype)
+    if not width or depth != 8 or not channels or interlace:
+        return []
+    try:
+        raw = zlib.decompress(idat)
+    except Exception:
+        return []
+    stride = width * channels
+    counts = Counter()
+    prev = bytearray(stride)
+    offset = 0
+    step = max(1, (width * height) // 20000)
+    seen = 0
+    for _y in range(height):
+        if offset + 1 + stride > len(raw):
+            break
+        ftype = raw[offset]
+        line = bytearray(raw[offset + 1:offset + 1 + stride])
+        offset += 1 + stride
+        for i in range(stride):
+            left = line[i - channels] if i >= channels else 0
+            up = prev[i]
+            up_left = prev[i - channels] if i >= channels else 0
+            if ftype == 1:
+                line[i] = (line[i] + left) & 0xFF
+            elif ftype == 2:
+                line[i] = (line[i] + up) & 0xFF
+            elif ftype == 3:
+                line[i] = (line[i] + (left + up) // 2) & 0xFF
+            elif ftype == 4:
+                p = left + up - up_left
+                pa, pb, pc = abs(p - left), abs(p - up), abs(p - up_left)
+                pred = left if pa <= pb and pa <= pc else (
+                    up if pb <= pc else up_left)
+                line[i] = (line[i] + pred) & 0xFF
+        prev = line
+        for x in range(width):
+            seen += 1
+            if seen % step:
+                continue
+            px = line[x * channels:(x + 1) * channels]
+            if ctype == 3:
+                rgb = palette[px[0]] if px[0] < len(palette) else None
+            elif ctype in (2, 6):
+                rgb = tuple(px[:3])
+            else:
+                rgb = (px[0], px[0], px[0])
+            if rgb:
+                counts["#%02X%02X%02X" % rgb] += 1
+    return [c for c, _ in counts.most_common(limit)]
+
+
 def extract_fonts(css_and_html: str) -> list:
     fonts = []
     for match in _FONT_RE.findall(css_and_html or ""):
@@ -749,7 +826,7 @@ class MarketingStore:
                     colors.append("#%02X%02X%02X" % tuple(rgb))
             return colors
         except ImportError:
-            return extract_colors(
+            return _png_colors(data) or extract_colors(
                 data.decode("latin-1", "ignore")[:200000])
         except Exception:
             return []

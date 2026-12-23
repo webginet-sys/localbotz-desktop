@@ -16,6 +16,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from localbotz_sidecar import QuietServer, Sidecar, make_handler  # noqa: E402
 
@@ -210,17 +211,14 @@ def test_license_store_verifies_real_token_signature(monkeypatch):
     a DER key, so every real token came back verified: False with an
     'Unable to load PEM file' note. The env key is DER SPKI b64 (same
     as bot_templates/updates), so the DER loader must be used."""
-    import base64
     import time
 
     import jwt as pyjwt
-    from cryptography.hazmat.primitives.serialization import (
-        Encoding, PublicFormat, load_pem_private_key)
 
-    key_pem = Path("/home/hatch/workspace/.scratch/lb-test-signing-key.pem")
-    key = load_pem_private_key(key_pem.read_bytes(), None)
-    pub_b64 = base64.b64encode(key.public_key().public_bytes(
-        Encoding.DER, PublicFormat.SubjectPublicKeyInfo)).decode()
+    from signing_key_fixture import private_key, public_key_b64
+
+    key = private_key()  # ephemeral TEST-ONLY keypair, see fixture
+    pub_b64 = public_key_b64()
     monkeypatch.setenv("LOCALBOTZ_LICENSE_PUBLIC_KEY", pub_b64)
     now = int(time.time())
     token = pyjwt.encode(

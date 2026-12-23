@@ -577,8 +577,15 @@ function PeopleTab({ companies, people, busy, readOnly, act }: {
         </details>
         <details className="mt-3">
           <summary className="cursor-pointer text-sm font-medium">
-            Paid lead source (cost shown before any run)
+            Paid lead source — placeholder, not connected yet
           </summary>
+          <p className="mt-2 text-sm text-amber-800 dark:text-amber-300">
+            Placeholder: no paid provider is connected in this version, so
+            nothing here can be bought, run or charged. The cost below is
+            only a rough estimate for planning. To use a paid provider
+            today, export a CSV from the provider and use “Import CSV
+            instead” above.
+          </p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <select className="input" style={{ width: "auto" }}
               value={paid.provider}
@@ -599,17 +606,8 @@ function PeopleTab({ companies, people, busy, readOnly, act }: {
                 setPaid({ ...paid, quote:
                   `${q.label}: ${q.count} records ≈ ` +
                   `${q.currency} ${q.estimated_cost}. ${q.note}` });
-                return "Quote ready — nothing has run or charged.";
-              })}>Show cost</button>
-            {paid.quote && (
-              <button className="btn-primary"
-                disabled={readOnly || busy}
-                onClick={() => act(async () => {
-                  await outreach.paidRun(paid.provider, category,
-                    city, paid.count, true);
-                  return "Done.";
-                })}>Confirm &amp; run</button>
-            )}
+                return "Estimate only — this placeholder cannot run or charge anything.";
+              })}>Show estimated cost</button>
           </div>
           {paid.quote && <p className="mt-2 text-sm">{paid.quote}</p>}
         </details>

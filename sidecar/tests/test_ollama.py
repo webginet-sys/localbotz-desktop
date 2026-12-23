@@ -335,7 +335,7 @@ def test_chat_no_model_installed():
 def test_chat_cloud_model_redirected_to_hub_runs():
     status, body = call("POST", "/ollama/chat", {"model": "cloud:openai",
                                                  "message": "hi"})
-    assert status == 400 and "Creator Hub" in body.get("error", "")
+    assert status == 400 and "Hub" in body.get("error", "")
 
 
 def test_pull_streams_progress_and_delete():

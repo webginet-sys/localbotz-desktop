@@ -161,8 +161,10 @@ export default function Marketplace(
             </p>
             <p className="text-xs opacity-80">
               {entry.rating !== null
-                ? `★ ${entry.rating} (${entry.rating_count})`
+                ? `★ ${entry.rating} (${entry.rating_count})${entry.rating_is_sample ? " sample" : ""}`
                 : "★ not rated yet"}
+              {entry.your_rating != null &&
+                <> · your rating ★ {entry.your_rating} (local)</>}
               {entry.activity.installs !== null &&
                 <> · {entry.activity.installs.toLocaleString()}
                   {" "}installs</>}

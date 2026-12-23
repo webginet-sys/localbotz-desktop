@@ -22,5 +22,22 @@ Pop-Location
 
 Copy-Item (Join-Path $Root "sidecar\dist\localbotz_sidecar.exe") $Out -Force
 Write-Host "staged: $Out"
-& $Out --help | Out-Null
-Write-Host "binary runs"
+# Real smoke test: the windowed binary must actually serve /health.
+# (--help alone proved nothing: its exit code was never checked.)
+$env:LOCALBOTZ_SIDECAR_TOKEN = "smoke-test-token"
+$proc = Start-Process $Out -ArgumentList "--port","18799" -PassThru -WindowStyle Hidden
+try {
+  $ok = $false
+  foreach ($i in 1..30) {
+    Start-Sleep -Seconds 1
+    if ($proc.HasExited) { break }
+    try {
+      $r = Invoke-WebRequest "http://127.0.0.1:18799/health" -Headers @{ Origin = "http://tauri.localhost" } -UseBasicParsing -TimeoutSec 2
+      if ($r.StatusCode -eq 200 -and $r.Headers["Access-Control-Allow-Origin"] -eq "http://tauri.localhost") { $ok = $true; break }
+    } catch {}
+  }
+  if (-not $ok) { Write-Error "sidecar smoke test failed (no /health or missing CORS header)"; exit 1 }
+  Write-Host "binary runs and serves /health with Tauri CORS"
+} finally {
+  if (-not $proc.HasExited) { Stop-Process $proc -Force }
+}

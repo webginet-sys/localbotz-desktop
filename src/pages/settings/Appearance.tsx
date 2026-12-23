@@ -235,12 +235,13 @@ export default function Appearance() {
           }
         />
         <Row
-          label="Translucent window"
+          label="Translucent panels"
+          hint="Cards and the side rail go semi-transparent with a blur, inside the app. The window itself stays opaque."
           control={
             <Toggle
               checked={settings.translucent}
               onChange={(v) => update({ translucent: v })}
-              label="Translucent window"
+              label="Translucent panels"
             />
           }
         />
@@ -257,7 +258,7 @@ export default function Appearance() {
         />
         <Row
           label="Two rows of tabs"
-          hint="Allow a second row of title-bar tabs."
+          hint="On: title-bar tabs wrap onto a second row. Off: one row that scrolls sideways."
           control={
             <Toggle
               checked={settings.twoRowsOfTabs}

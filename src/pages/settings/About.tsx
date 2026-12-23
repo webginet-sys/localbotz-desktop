@@ -106,7 +106,7 @@ export default function About() {
     <Page title="About">
       <div className="card">
         <div className="text-base font-bold">LocalBotz {APP_VERSION}</div>
-        <p className="text-sm text-gray-500">Checks for updates automatically.</p>
+        <p className="text-sm text-gray-500">Update checks only — nothing is downloaded or installed without you.</p>
         {state.kind === "error" && (
           <div className="mt-3 rounded-md border border-red-200 bg-red-50 px-3 py-2 dark:border-red-900 dark:bg-red-950">
             <div className="text-sm font-medium text-red-800 dark:text-red-200">

@@ -20,6 +20,12 @@ import {
  * Advanced expands per-task overrides: follow Main / follow
  * Flash / off / a specific model.
  */
+/** Backend also reports honest wiring status per task. */
+type TaskWithActivity = ServiceModelState["tasks"][number] & {
+  active?: boolean;
+  used_by?: string;
+};
+
 export default function ServiceModel() {
   const [state, setState] = useState<ServiceModelState | null>(null);
   const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
@@ -27,6 +33,14 @@ export default function ServiceModel() {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [verifyGoal, setVerifyGoal] = useState("");
+  const [verifyEvidence, setVerifyEvidence] = useState("");
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyResult, setVerifyResult] = useState<{
+    verdict: string;
+    reasons: string[];
+    model: string;
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -110,6 +124,28 @@ export default function ServiceModel() {
     void save({ ...config, overrides });
   };
 
+  const runVerify = async () => {
+    setVerifyBusy(true);
+    setVerifyResult(null);
+    try {
+      const result = await serviceModels.verify(
+        verifyGoal.trim(),
+        verifyEvidence.trim(),
+      );
+      setVerifyResult(result);
+    } catch (e) {
+      setVerifyResult({
+        verdict: "uncertain",
+        reasons: [
+          e instanceof Error ? e.message : "Verification failed.",
+        ],
+        model: "",
+      });
+    } finally {
+      setVerifyBusy(false);
+    }
+  };
+
   const picker = (role: ServiceRole, value: string, onChange: (v: string) => void) => {
     const options = filterForRole(catalog, role);
     const known = options.some((o) => o.value === value);
@@ -165,11 +201,68 @@ export default function ServiceModel() {
                 {state.cost_notes[role.id]}
               </p>
               {role.id === "acceptance" && (
-                <p className="text-xs text-gray-500">
-                  Only vision models are listed, because acceptance
-                  reads screenshot evidence of task and goal
-                  completion.
-                </p>
+                <>
+                  <p className="text-xs text-gray-500">
+                    Only vision models are listed, because acceptance
+                    reads screenshot evidence of task and goal
+                    completion.
+                  </p>
+                  <div className="space-y-2 border-t border-gray-100 pt-3 dark:border-slate-700">
+                    <div className="text-sm font-medium">
+                      Check a task or goal
+                    </div>
+                    <p className="text-xs text-gray-500">
+                      Runs the acceptance model on the goal and
+                      evidence you paste here. This is a manual
+                      check — tasks are not auto-verified on
+                      completion yet.
+                    </p>
+                    <input
+                      className="input w-full"
+                      placeholder="Goal, e.g. Quotation PDF sent to client"
+                      value={verifyGoal}
+                      onChange={(e) => setVerifyGoal(e.target.value)}
+                      aria-label="Goal to verify"
+                    />
+                    <textarea
+                      className="input w-full"
+                      rows={3}
+                      placeholder="Evidence: what was done, test results, links…"
+                      value={verifyEvidence}
+                      onChange={(e) =>
+                        setVerifyEvidence(e.target.value)
+                      }
+                      aria-label="Evidence"
+                    />
+                    <button
+                      className="btn-primary"
+                      disabled={verifyBusy || !verifyGoal.trim()}
+                      onClick={() => void runVerify()}
+                    >
+                      {verifyBusy
+                        ? "Checking…"
+                        : "Verify with acceptance model"}
+                    </button>
+                    {verifyResult && (
+                      <div className="rounded-md bg-gray-50 px-3 py-2 text-sm dark:bg-slate-800">
+                        <span className="font-semibold capitalize">
+                          {verifyResult.verdict}
+                        </span>
+                        {verifyResult.model && (
+                          <span className="text-gray-500">
+                            {" "}
+                            · {modelName(verifyResult.model)}
+                          </span>
+                        )}
+                        <ul className="mt-1 list-disc pl-5 text-xs text-gray-600 dark:text-gray-300">
+                          {verifyResult.reasons.map((r, i) => (
+                            <li key={i}>{r}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
               {role.id === "embedding" && (
                 <p className="text-xs text-gray-500">
@@ -196,7 +289,7 @@ export default function ServiceModel() {
                   </button>
                   {isOpen && (
                     <div className="mt-3 space-y-2">
-                      {tasks.map((task) => {
+                      {(tasks as TaskWithActivity[]).map((task) => {
                         const override = config.overrides[task.id];
                         const mode = override?.mode || "default";
                         const resolved = state.resolved[task.id];
@@ -212,6 +305,22 @@ export default function ServiceModel() {
                                   ? `→ ${modelName(resolved.model)}`
                                   : "→ off"}
                               </span>
+                              {task.active ? (
+                                <span className="ml-2 rounded-full bg-emerald-100 px-2 py-0.5 text-xs text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200">
+                                  Active
+                                </span>
+                              ) : (
+                                <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-800 dark:bg-amber-900 dark:text-amber-200">
+                                  Not yet active
+                                </span>
+                              )}
+                              {task.used_by && (
+                                <div className="text-xs text-gray-500">
+                                  {task.used_by}
+                                  {!task.active &&
+                                    " Your choice here is saved for when it is wired."}
+                                </div>
+                              )}
                             </div>
                             <div className="flex items-center gap-2">
                               <select

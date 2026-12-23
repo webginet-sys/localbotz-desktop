@@ -102,7 +102,8 @@ def test_default_groups():
     assert by["File operations"]["tools"] == [
         "read_file", "list_dir", "search_files", "write_file", "delete_file"]
     assert "Read a text file" in by["File operations"]["descriptions"]["read_file"]
-    assert by["Browser automation"]["descriptions"]["navigate"].startswith("Planned:")
+    assert "Browser Agent" in by["Browser automation"]["descriptions"]["navigate"]
+    assert by["Browser automation"]["status"] == "built"
     assert by["Terminal and processes"]["permission"] == "Ask each time"
 
 

@@ -12,7 +12,7 @@
  *
  * Responses are normalised here (wrapped or bare state, items grouped
  * by category or in one flat list, a few spelling aliases for category
- * / decision / default values) so the page and ApprovalCard can rely
+ * / decision / default values) so the page can rely
  * on one shape, the same approach as lib/reminders.ts.
  */
 import { request } from "./sidecar";

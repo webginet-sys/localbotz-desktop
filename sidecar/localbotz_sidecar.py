@@ -71,8 +71,68 @@ BUILTIN_STARTERS = [
 SERVICE_NAME = "localbotz"
 
 
+_LOG_FILE: Path | None = None
+
+
+def _log_file() -> Path | None:
+    """Sidecar log on disk: <data_dir>/logs/sidecar.log.
+
+    The packaged Windows build is a windowed PyInstaller binary
+    (console=False): sys.stdout/sys.stderr may be None there, so
+    printing must never be able to crash startup, and the log file
+    is the only place a startup failure can be seen.
+    """
+    global _LOG_FILE
+    if _LOG_FILE is None:
+        try:
+            override = os.environ.get("LOCALBOTZ_LOG_FILE")
+            path = Path(override) if override else \
+                default_data_dir() / "logs" / "sidecar.log"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _LOG_FILE = path
+        except Exception:
+            _LOG_FILE = Path(os.devnull)
+    return _LOG_FILE
+
+
 def log(msg: str) -> None:
-    print(f"[{time.strftime('%H:%M:%S')}] {msg}", file=sys.stderr, flush=True)
+    line = f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {msg}"
+    try:
+        stream = sys.stderr
+        if stream is not None:
+            print(line, file=stream, flush=True)
+    except Exception:
+        pass
+    try:
+        path = _log_file()
+        if path is not None and str(path) != os.devnull:
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+    except Exception:
+        pass
+
+
+# Origins the desktop webview and local dev servers actually send.
+# Tauri v2 on Windows serves the app from http://tauri.localhost
+# (macOS/Linux: tauri://localhost); without these the browser blocks
+# every sidecar response and the UI shows "Failed to fetch" even
+# though the sidecar is running.
+_CORS_ORIGINS = {
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
+}
+
+
+def allowed_cors_origin(origin: str) -> str | None:
+    """Return the Origin to echo in CORS headers, or None."""
+    if not origin:
+        return None
+    if origin in _CORS_ORIGINS:
+        return origin
+    if re.fullmatch(r"https?://(127\.0\.0\.1|localhost)(:\d+)?", origin):
+        return origin
+    return None
 
 
 def default_data_dir() -> Path:
@@ -166,16 +226,23 @@ class Sidecar:
         return self._airllm
 
     def engine(self):
-        """LocalBotz Engine manager (lazy)."""
+        """LocalBotz Engine manager (lazy).
+
+        Memory/idle settings are re-applied on every access so a
+        change in Settings takes effect live, without a restart.
+        Note 0 is a real value here (no RAM cap / never unload),
+        not "unset" — only a missing setting uses the default.
+        """
         if self._engine is None:
             import engine as engine_mod
 
             self._engine = engine_mod.EngineManager(self.data_dir)
-            settings = self.get_settings()
-            self._engine.idle_unload_minutes = int(
-                settings.get("hubUnloadIdleMinutes") or 30)
-            self._engine.ram_cap_gb = float(
-                settings.get("hubMemoryLimitGb") or 0)
+        settings = self.get_settings()
+        idle = settings.get("hubUnloadIdleMinutes")
+        cap = settings.get("hubMemoryLimitGb")
+        self._engine.apply_limits(
+            ram_cap_gb=0 if cap is None else cap,
+            idle_unload_minutes=30 if idle is None else idle)
         return self._engine
 
     def bots_store(self):
@@ -310,8 +377,12 @@ class Sidecar:
         by default); falls back to hub-cheap when that task is off
         so injected-chat modules keep working."""
         import hub_client
-        from service_models import chat_for_task
+        from service_models import browser_task_for_messages, chat_for_task
 
+        if task == "summarization":
+            # Browser Agent shares this chat_fn for planning and
+            # summarising; planning routes to the Planning task.
+            task = browser_task_for_messages(messages)
         result = chat_for_task(self, task, messages)
         if result is None:
             result = hub_client.chat_once(self, "hub-cheap", messages)
@@ -880,10 +951,12 @@ class Sidecar:
 
     # -- usage ---------------------------------------------------------
     def record_usage(self, model: str, tokens: int, kind: str = "run") -> None:
+        model = "" if model is None else str(model)
+        kind = "run" if kind is None else str(kind)
         with self._db_lock, self._connect() as conn:
             conn.execute(
                 "INSERT INTO usage_events (ts, model, tokens, kind) VALUES (?, ?, ?, ?)",
-                (int(time.time()), model[:128], int(tokens), kind[:32]),
+                (int(time.time()), model[:128], int(tokens or 0), kind[:32]),
             )
 
     def usage_summary(self) -> dict:
@@ -1239,17 +1312,24 @@ class Sidecar:
 
     def add_message(self, sid: str, role: str, content: str,
                     model: str = "", tokens: int = 0, stopped: bool = False) -> dict:
+        # Callers on error paths may hand us None (e.g. a model that
+        # never resolved, an empty model reply). Coerce instead of
+        # crashing on role[:32]/model[:128] or the NOT NULL content.
+        role = "" if role is None else str(role)
+        content = "" if content is None else str(content)
+        model = "" if model is None else str(model)
+        tokens = int(tokens or 0)
         now = int(time.time())
         with self._db_lock, self._connect() as conn:
             cur = conn.execute(
                 "INSERT INTO messages (session_id, role, content, model, tokens, "
                 "stopped, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (sid, role[:32], content, model[:128], int(tokens),
+                (sid, role[:32], content, model[:128], tokens,
                  1 if stopped else 0, now))
             conn.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (now, sid))
             mid = cur.lastrowid
         return {"id": mid, "session_id": sid, "role": role, "content": content,
-                "model": model, "tokens": int(tokens), "stopped": 1 if stopped else 0,
+                "model": model, "tokens": tokens, "stopped": 1 if stopped else 0,
                 "created_at": now}
 
     def delete_all_data(self) -> None:
@@ -2810,7 +2890,12 @@ def _office_docs_routes(sidecar, method, path, query, body):
         action = _s(body.get("action")).lower()
         content = _s(body.get("content"))
         prompt = _s(body.get("prompt"))
-        chat_fn = sidecar._hub_chat_prompt
+        # Service-model routing: draft/rewrite are Writing,
+        # summarize/clean are Summarization.
+        task = "writing" if action in ("draft", "rewrite") \
+            else "summarization"
+        chat_fn = lambda prompt: sidecar._hub_chat_prompt(  # noqa: E731
+            prompt, task=task)
         if action == "summarize":
             looks_sheet = "\t" in content or content.startswith("Sheet:")
             if looks_sheet:
@@ -5261,7 +5346,7 @@ def _wired_dispatch(sidecar, method, path, query, body):
 
             result = workspaces_routes(
                 sidecar.workspaces_store(), method, path, query, body)
-        elif path.startswith("/fleet/"):
+        elif path == "/fleet" or path.startswith("/fleet/"):
             from fleet import _fleet_routes
 
             result = _fleet_routes(sidecar, method, path, query, body)
@@ -5318,9 +5403,10 @@ def make_handler(sidecar: Sidecar):
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
-            origin = self.headers.get("Origin", "")
-            if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
+            origin = allowed_cors_origin(self.headers.get("Origin", ""))
+            if origin:
                 self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
                 self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
             self.end_headers()
@@ -5334,16 +5420,18 @@ def make_handler(sidecar: Sidecar):
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Content-Disposition", f'attachment; filename="{safe}"')
-            origin = self.headers.get("Origin", "")
-            if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
+            origin = allowed_cors_origin(self.headers.get("Origin", ""))
+            if origin:
                 self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
             self.end_headers()
             self.wfile.write(data)
 
         def _cors_origin(self) -> None:
-            origin = self.headers.get("Origin", "")
-            if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
+            origin = allowed_cors_origin(self.headers.get("Origin", ""))
+            if origin:
                 self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
 
         def _send_bytes(self, data: bytes, content_type: str,
                         filename: str = "", headers: dict | None = None,
@@ -5432,9 +5520,10 @@ def make_handler(sidecar: Sidecar):
             self.send_header("Content-Type", "application/x-ndjson")
             self.send_header("Transfer-Encoding", "chunked")
             self.send_header("Cache-Control", "no-cache")
-            origin = self.headers.get("Origin", "")
-            if origin.startswith("http://127.0.0.1") or origin.startswith("http://localhost"):
+            origin = allowed_cors_origin(self.headers.get("Origin", ""))
+            if origin:
                 self.send_header("Access-Control-Allow-Origin", origin)
+                self.send_header("Vary", "Origin")
                 self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type")
                 self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
             self.end_headers()
@@ -5556,7 +5645,8 @@ def make_handler(sidecar: Sidecar):
 
                     query = {k: v[0] for k, v in parse_qs(
                         urlparse(self.path).query).items() if v}
-                    body = self._body() if self.command == "POST" else {}
+                    body = (self._body() if self.command in
+                            ("POST", "PUT", "PATCH", "DELETE") else {})
                     body["_agent_key"] = self.headers.get(
                         "X-LocalBotz-Agent-Key", "")
                     status, payload = _wired_dispatch(
@@ -5619,7 +5709,8 @@ def make_handler(sidecar: Sidecar):
                     query = {key: values[0] for key, values in
                              parse_qs(urlparse(self.path).query).items()
                              if values}
-                    body = self._body() if self.command == "POST" else {}
+                    body = (self._body() if self.command in
+                            ("POST", "PUT", "PATCH", "DELETE") else {})
                     if path == "/superagents/channels/webhook":
                         body["_raw"] = getattr(
                             self, "_raw_body", "")
@@ -7571,4 +7662,13 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        # Windowed build has no console: the log file is the only
+        # place this traceback can go.
+        try:
+            log("sidecar crashed on startup:\n" + traceback.format_exc())
+        except Exception:
+            pass
+        raise

@@ -1,0 +1,7 @@
+# Test-only dependencies for the sidecar test suite.
+# The shipped sidecar itself is stdlib-only; these are never bundled.
+#   python3 -m pip install -r requirements-dev.txt
+#   python3 -m pytest sidecar/tests -q
+pytest
+PyJWT
+cryptography

@@ -283,6 +283,10 @@ class EngineManager:
                         if path.exists() else 0,
                         "download": self.downloads.get(entry["id"]),
                         "loaded": bool(self.loaded and self.loaded["id"] == entry["id"]),
+                        "ram_cap_gb": self.ram_cap_gb,
+                        "over_ram_cap": bool(
+                            self.ram_cap_gb
+                            and fit["needed_gb"] > self.ram_cap_gb),
                         "supports_thinking": bool(entry.get("supports_thinking")),
                         "settings": self.get_settings(entry["id"])["settings"],
                         "recommended": recommended_settings(entry["id"]),
@@ -443,6 +447,47 @@ class EngineManager:
             self._save_custom()
         return {"folder": str(src_dir), "imported": imported}
 
+    # -- memory / idle limits (applied live, no restart) -----------------
+    def apply_limits(self, ram_cap_gb=None,
+                     idle_unload_minutes=None) -> dict:
+        """Update the RAM cap / idle-unload settings in place.
+
+        The idle loop re-reads ``idle_unload_minutes`` every cycle and
+        ``load`` re-reads ``ram_cap_gb``, so changes take effect
+        without restarting the sidecar. A cap lowered below the
+        already-loaded model's estimate does not kill a running
+        model; it is surfaced as ``ram_cap_warning`` and enforced on
+        the next load.
+        """
+        if ram_cap_gb is not None:
+            try:
+                cap = float(ram_cap_gb)
+            except (TypeError, ValueError):
+                cap = 0.0
+            self.ram_cap_gb = min(max(cap, 0.0), 1024.0)
+        if idle_unload_minutes is not None:
+            try:
+                mins = int(idle_unload_minutes)
+            except (TypeError, ValueError):
+                mins = 30
+            self.idle_unload_minutes = min(max(mins, 0), 1440)
+        return {"ram_cap_gb": self.ram_cap_gb,
+                "idle_unload_minutes": self.idle_unload_minutes,
+                "ram_cap_warning": self.ram_cap_warning()}
+
+    def ram_cap_warning(self) -> str | None:
+        """Plain-words warning when the loaded model exceeds the cap."""
+        if not self.loaded or not self.ram_cap_gb:
+            return None
+        est = float(self.loaded.get("weights_gb_estimate") or 0) + \
+            float(self.loaded.get("context_gb_estimate") or 0)
+        if est > self.ram_cap_gb:
+            return (f"{self.loaded['name']} needs ~{est:.1f} GB, over "
+                    f"your {self.ram_cap_gb:g} GB RAM cap. It stays "
+                    "loaded until you unload it; the cap is enforced "
+                    "on the next model load.")
+        return None
+
     # -- load / unload ---------------------------------------------------
     def load(self, model_id: str, machine: dict | None = None) -> dict:
         entry = self._entry(model_id)
@@ -460,6 +505,13 @@ class EngineManager:
             raise EngineError(
                 f"{entry['name']} is too big for this machine "
                 f"(needs ~{fit['needed_gb']} GB). Pick a smaller model.")
+        if self.ram_cap_gb and fit["needed_gb"] > self.ram_cap_gb:
+            raise EngineError(
+                f"{entry['name']} needs ~{fit['needed_gb']} GB "
+                f"(weights + context estimate), over your "
+                f"{self.ram_cap_gb:g} GB RAM cap for local models. "
+                "Pick a smaller model, or raise the cap in "
+                "Settings → General → Memory limits.")
         settings = self.get_settings(model_id)["settings"]
         gpu_layers = settings["gpu_layers"] if settings["gpu_layers"] is not None \
             else (-1 if fit["rating"] == "runs_well" else 20)
@@ -507,6 +559,7 @@ class EngineManager:
         return {"backend": backend_kind(), "loaded": self.loaded,
                 "idle_unload_minutes": self.idle_unload_minutes,
                 "ram_cap_gb": self.ram_cap_gb,
+                "ram_cap_warning": self.ram_cap_warning(),
                 "downloads": list(self.downloads.values()),
                 "models_dir": str(self.dir)}
 

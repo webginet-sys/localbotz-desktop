@@ -227,9 +227,9 @@ def test_real_local_registry(tmp_path):
         pytest.skip("localbotz-skills repo not present")
     sm = SkillsManager(tmp_path / "data")
     browsed = sm.browse_registry(str(repo))
-    assert len(browsed["entries"]) == 13
+    assert len(browsed["entries"]) == 14
     for entry in browsed["entries"]:
         sm.install(entry["name"], str(repo))
     installed = sm.list_installed()
-    assert len(installed) == 13
+    assert len(installed) == 14
     assert sum(1 for s in installed if s["type"] == "design") == 5

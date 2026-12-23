@@ -1,7 +1,8 @@
 """Bots backend tests — BotsStore, license limits, check-ins and the
 bot-instructions transcript.
 
-Run:  /home/hatch/workspace/.scratch/lb-license-venv/bin/python -m pytest sidecar/tests/test_bots.py -q
+Run:  python3 -m pip install -r requirements-dev.txt && \
+        python3 -m pytest sidecar/tests/test_bots.py -q
 """
 
 import sys
@@ -12,6 +13,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import jwt  # noqa: E402
 
@@ -19,7 +21,9 @@ from bots import (AVATAR_ACCESSORIES, AVATAR_COLOURS, AVATAR_SHAPES,  # noqa: E4
                   BotsStore, LimitError, license_limits, next_checkin_after)
 from localbotz_sidecar import Sidecar  # noqa: E402
 
-_TEST_KEY = Path("/home/hatch/workspace/.scratch/lb-test-signing-key.pem").read_bytes()
+from signing_key_fixture import private_key_pem  # noqa: E402
+
+_TEST_KEY = private_key_pem()  # ephemeral TEST-ONLY keypair, see fixture
 
 
 def _mint_token(bots=None, routines=None, exp=None, offline_until=None):

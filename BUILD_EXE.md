@@ -61,3 +61,10 @@ Actions/Releases.
 - If a workflow step fails, open the failed step in the run log;
   the failing command and its output are shown there. Fixes land as
   normal commits on the branch, which re-triggers the build.
+
+## Troubleshooting: "Could not reach the local sidecar"
+
+Logs: `%APPDATA%\com.localbotz.app\logs\sidecar.log` and `shell.log`
+in the same folder. The sidecar binary (`localbotz_sidecar.exe`)
+installs next to `LocalBotz.exe`; the app picks a free loopback port
+if 18721 is taken and retries while the sidecar starts.

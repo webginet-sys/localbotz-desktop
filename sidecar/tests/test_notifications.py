@@ -6,8 +6,8 @@ event hooks: a routine run to completion emits routine_fired +
 routine_done, a routine with a missing target emits routine_failed,
 and a run error notified once per run id.
 
-Run:  /home/hatch/workspace/.scratch/lb-license-venv/bin/python \\
-        -m pytest sidecar/tests/test_notifications.py -q
+Run:  python3 -m pip install -r requirements-dev.txt && \
+        python3 -m pytest sidecar/tests/test_notifications.py -q
 """
 
 import json
@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from localbotz_sidecar import Sidecar  # noqa: E402
 from notifications import (KIND_TOGGLE, NotificationsStore,  # noqa: E402
@@ -168,8 +169,13 @@ import urllib.request
 import jwt  # noqa: E402
 
 SIDECAR_PY = Path(__file__).resolve().parents[1] / "localbotz_sidecar.py"
-TEST_KEY_PEM = Path("/home/hatch/workspace/.scratch/lb-test-signing-key.pem")
-TEST_KEY_B64 = "MCowBQYDK2VwAyEAoFdarmmnDpRvZcd41vYvKHFBPOohvO+OVVRuk0ZfaYE="
+from signing_key_fixture import (  # noqa: E402
+    private_key_pem, public_key_b64)
+
+# Ephemeral TEST-ONLY keypair (see signing_key_fixture.py): tokens are
+# minted with the private half, the sidecar subprocess verifies with
+# the public half passed in its environment below.
+TEST_KEY_B64 = public_key_b64()
 
 
 def _mint_free_token():
@@ -180,7 +186,7 @@ def _mint_free_token():
         "iat": now - 60, "exp": now + 30 * 86400,
         "offline_until": now + 7 * 86400,
     }
-    return jwt.encode(claims, TEST_KEY_PEM.read_bytes(), algorithm="EdDSA",
+    return jwt.encode(claims, private_key_pem(), algorithm="EdDSA",
                       headers={"kid": "test-1"})
 
 
@@ -320,7 +326,7 @@ def _mint_token_with_offline_until(offline_until):
         "iat": now - 60, "exp": now + 30 * 86400,
         "offline_until": offline_until,
     }
-    return jwt.encode(claims, TEST_KEY_PEM.read_bytes(), algorithm="EdDSA",
+    return jwt.encode(claims, private_key_pem(), algorithm="EdDSA",
                       headers={"kid": "test-1"})
 
 

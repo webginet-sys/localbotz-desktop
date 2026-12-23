@@ -66,7 +66,7 @@ export function Toggle({
 }) {
   return (
     <button
-      className="toggle"
+      className={`toggle ${disabled ? "cursor-not-allowed opacity-40" : ""}`}
       role="switch"
       aria-checked={checked}
       aria-label={label}

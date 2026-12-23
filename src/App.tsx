@@ -77,6 +77,21 @@ import type { LicenseState } from "./lib/types";
 
 const HEARTBEAT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
+/** Every view App can render: the rail items plus Settings. Used to
+ * validate `localbotz-open-view` events and to render a fallback
+ * instead of a blank page for an unknown view. */
+const KNOWN_VIEWS = new Set<string>([
+  ...NAV_ITEMS.map((i) => i.id),
+  "settings",
+]);
+const KNOWN_SETTINGS_PAGES = new Set<string>(
+  [...SETTINGS_PAGES, ...SETTINGS_PAGES_MORE].map((p) => p.id),
+);
+
+function isViewId(value: unknown): value is ViewId {
+  return typeof value === "string" && KNOWN_VIEWS.has(value);
+}
+
 let tabCounter = 0;
 function newTab(view: ViewId, settingsPage?: string, sessionId?: string): Tab {
   tabCounter += 1;
@@ -111,7 +126,7 @@ function PagePad({ children }: { children: React.ReactNode }) {
 }
 
 export default function App() {
-  const { settings } = useSettings();
+  const { settings, loaded: settingsLoaded } = useSettings();
   const [license, setLicense] = useState<LicenseState>({
     status: "unactivated",
     claims: null,
@@ -132,6 +147,14 @@ export default function App() {
   const readOnly = license.status !== "active";
 
   const openView = useCallback((view: ViewId, settingsPage?: string, sessionId?: string) => {
+    if (!isViewId(view)) return;
+    if (
+      view === "settings" &&
+      settingsPage !== undefined &&
+      !KNOWN_SETTINGS_PAGES.has(settingsPage)
+    ) {
+      settingsPage = "general";
+    }
     setTabs((prev) => {
       const existing = prev.find(
         (t) => t.view === view && t.settingsPage === settingsPage && t.sessionId === sessionId,
@@ -160,8 +183,29 @@ export default function App() {
   // Load the license state on start.
   useEffect(() => {
     const handler = (e: Event) => {
-      const view = (e as CustomEvent).detail as ViewId;
-      if (view) openView(view);
+      const detail: unknown = (e as CustomEvent).detail;
+      if (isViewId(detail)) {
+        openView(detail);
+        return;
+      }
+      if (detail && typeof detail === "object") {
+        const { view, settingsPage } = detail as {
+          view?: unknown;
+          settingsPage?: unknown;
+        };
+        if (isViewId(view)) {
+          openView(
+            view,
+            view === "settings" &&
+              typeof settingsPage === "string" &&
+              KNOWN_SETTINGS_PAGES.has(settingsPage)
+              ? settingsPage
+              : undefined,
+          );
+        }
+      }
+      // Anything else is ignored: an unknown view must not open a
+      // blank tab.
     };
     window.addEventListener("localbotz-open-view", handler);
     return () => window.removeEventListener("localbotz-open-view", handler);
@@ -172,11 +216,8 @@ export default function App() {
     loadLicenseState()
       .then((state) => {
         if (!cancelled) setLicense(state);
-        // Update check on start (once, non-blocking, silent on
-        // failure): the sidecar verifies the manifest and records an
-        // "update available" notification when that module exists.
-        // The state is also shown in Settings → About either way.
-        sidecar.updatesLatest(true).catch(() => {});
+        // (The start-up update check lives in its own effect below,
+        // gated on the autoUpdateCheck setting.)
       })
       .catch((e: Error) => {
         if (!cancelled) {
@@ -188,6 +229,19 @@ export default function App() {
       cancelled = true;
     };
   }, []);
+
+  // Update check on start (once, non-blocking, silent on failure),
+  // only when "Check for updates automatically" is on. Check-only:
+  // the sidecar records an "update available" notification; nothing
+  // is downloaded or installed. Also shown in Settings → About.
+  const updateChecked = useRef(false);
+  useEffect(() => {
+    if (!settingsLoaded || updateChecked.current) return;
+    updateChecked.current = true;
+    if (settings.autoUpdateCheck) {
+      sidecar.updatesLatest(true).catch(() => {});
+    }
+  }, [settingsLoaded, settings.autoUpdateCheck]);
 
   // Merged licensing: tell Creator Hub which LocalBotz plan is
   // active so hub limits follow the plan (no second hub license).
@@ -354,6 +408,7 @@ export default function App() {
         />
       )}
       <div className="flex min-w-0 flex-1 flex-col">
+        <div className="title-tabs-wrap">
         <TitleTabs
           tabs={tabs}
           activeId={activeTab.id}
@@ -363,6 +418,7 @@ export default function App() {
           readOnly={readOnly}
           onOpenReminders={() => openView("reminders")}
         />
+        </div>
         <ReadOnlyBanner
           license={license}
           onReconnect={reconnect}
@@ -556,6 +612,23 @@ export default function App() {
               onLicenseChange={setLicense}
               readOnly={readOnly}
             />
+          )}
+          {!KNOWN_VIEWS.has(activeTab.view) && (
+            <div className="mx-auto max-w-3xl px-6 py-8">
+              <div className="card">
+                <h1 className="page-title">Unknown page</h1>
+                <p className="page-sub">
+                  There is no page called “{activeTab.view}”. It may have
+                  been renamed or removed.
+                </p>
+                <button
+                  className="btn-primary mt-4"
+                  onClick={() => openView("home")}
+                >
+                  Go to Home
+                </button>
+              </div>
+            </div>
           )}
         </main>
       </div>

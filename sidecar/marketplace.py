@@ -374,13 +374,23 @@ class MarketplaceStore:
             key = f"{entry['kind']}:{entry['name']}"
             entry["installed"] = bool(entry.get("installed")
                                       or key in installed)
-            local = state["ratings"].get(entry["id"])
-            if local:
-                base_count = entry["rating_count"] or 0
-                base = (entry["rating"] or 0) * base_count
-                entry["rating"] = round(
-                    (base + sum(local)) / (base_count + len(local)), 2)
-                entry["rating_count"] = base_count + len(local)
+            # Sample ratings are illustrative numbers, never real
+            # votes: the user's own local rating is reported
+            # separately and must not blend into (or move) the
+            # sample rating/count.
+            entry["sample_rating"] = entry["rating"] \
+                if entry.get("sample") else None
+            entry["sample_rating_count"] = entry["rating_count"] \
+                if entry.get("sample") else 0
+            entry["rating_is_sample"] = bool(entry.get("sample"))
+            local = [int(s) for s in
+                     (state["ratings"].get(entry["id"]) or [])
+                     if isinstance(s, (int, float))
+                     and 1 <= int(s) <= 5]
+            entry["your_ratings"] = local
+            entry["your_rating_count"] = len(local)
+            entry["your_rating"] = round(sum(local) / len(local), 2) \
+                if local else None
             entry.pop("manifest", None)  # catalog stays light
         needle = _clean(query, 200).lower()
         if needle:
@@ -407,7 +417,10 @@ class MarketplaceStore:
                 "note": "Entries marked sample are built-in examples "
                         "from the Webginet Team, not community "
                         "listings. Ratings/installs on samples are "
-                        "illustrative."}
+                        "illustrative sample numbers; your own "
+                        "rating is stored locally and shown "
+                        "separately (your_rating) — it never "
+                        "changes the sample rating or count."}
 
     def rate(self, entry_id, stars) -> dict:
         try:
@@ -422,7 +435,13 @@ class MarketplaceStore:
             self._save(state)
             mine = state["ratings"][str(entry_id)]
         return {"id": entry_id, "your_ratings": mine,
-                "your_average": round(sum(mine) / len(mine), 2)}
+                "your_rating": round(sum(mine) / len(mine), 2),
+                "your_average": round(sum(mine) / len(mine), 2),
+                "your_rating_count": len(mine),
+                "local_only": True,
+                "note": "Saved on this computer only. Sample "
+                        "ratings/counts are illustrative and are "
+                        "not changed by your rating."}
 
     # -- install -----------------------------------------------------------
     def _find_sample(self, entry_id):

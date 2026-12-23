@@ -6,6 +6,34 @@ import type { ToolLogEntry } from "../../lib/sidecar";
 import type { LicenseState } from "../../lib/types";
 import { Toggle } from "../settings/common";
 
+/** Backend also reports honest build status per group. */
+type ToolGroupWithStatus = ToolGroup & {
+  status?: "agent" | "built" | "planned";
+  page?: string | null;
+  note?: string;
+};
+
+const STATUS_BADGE: Record<string, { label: string; cls: string }> = {
+  agent: {
+    label: "Agent tools",
+    cls: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900 dark:text-emerald-200",
+  },
+  built: {
+    label: "Built — own page",
+    cls: "bg-sky-100 text-sky-700 dark:bg-sky-900 dark:text-sky-200",
+  },
+  planned: {
+    label: "Not built yet",
+    cls: "bg-amber-100 text-amber-800 dark:bg-amber-900 dark:text-amber-200",
+  },
+};
+
+function openView(view: string) {
+  window.dispatchEvent(
+    new CustomEvent("localbotz-open-view", { detail: view }),
+  );
+}
+
 function fmtTs(epochSeconds: number): string {
   if (!epochSeconds) return "—";
   return new Date(epochSeconds * 1000).toLocaleString();
@@ -20,7 +48,7 @@ export default function ToolsTab({
   license: LicenseState;
   readOnly: boolean;
 }) {
-  const [groups, setGroups] = useState<ToolGroup[]>([]);
+  const [groups, setGroups] = useState<ToolGroupWithStatus[]>([]);
   const [log, setLog] = useState<ToolLogEntry[]>([]);
   const [open, setOpen] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -63,9 +91,12 @@ export default function ToolsTab({
         <div className="mb-4 rounded-md bg-red-50 px-3 py-2 text-sm text-red-800">{error}</div>
       )}
       <p className="mb-4 text-sm text-gray-600 dark:text-gray-300">
-        Switch a group off and the agent can no longer use those tools — they
-        disappear from what the model is offered, and a direct call is refused.
-        Nothing here depends on your plan.
+        Switch an agent-tool group off and the agent can no longer use
+        those tools — they disappear from what the model is offered, and
+        a direct call is refused. Groups marked “Built — own page” are
+        real features with their own page and permissions; they are not
+        chat-agent tools, so they have no switch here. Nothing here
+        depends on your plan.
       </p>
 
       <div className="space-y-3">
@@ -76,23 +107,53 @@ export default function ToolsTab({
           >
             <div className="flex items-center justify-between gap-3">
               <div>
-                <p className="text-sm font-medium">{g.name}</p>
+                <p className="text-sm font-medium">
+                  {g.name}
+                  {(() => {
+                    const badge =
+                      STATUS_BADGE[g.status ?? (g.available ? "agent" : "planned")];
+                    return (
+                      <span
+                        className={`ml-2 rounded-full px-2 py-0.5 text-xs font-medium ${badge.cls}`}
+                      >
+                        {badge.label}
+                      </span>
+                    );
+                  })()}
+                </p>
                 <p className="text-xs text-gray-500">
                   {g.tools.join(", ")} · {g.permission}
                 </p>
-                {!g.available && (
+                {g.note && (
+                  <p className="mt-1 text-xs text-gray-500">{g.note}</p>
+                )}
+                {!g.available && !g.note && (
                   <p className="mt-1 text-xs text-gray-500">
                     Not available yet — these tools are not built, so there is
                     nothing to switch on.
                   </p>
                 )}
+                {g.page && (
+                  <button
+                    className="mt-1 text-xs font-medium text-teal-700 dark:text-teal-300"
+                    onClick={() => openView(g.page as string)}
+                  >
+                    Open page →
+                  </button>
+                )}
               </div>
-              <Toggle
-                checked={g.enabled}
-                onChange={(v) => toggle(g, v)}
-                label={`${g.name} on or off`}
-                disabled={readOnly || !g.available}
-              />
+              {g.available ? (
+                <Toggle
+                  checked={g.enabled}
+                  onChange={(v) => toggle(g, v)}
+                  label={`${g.name} on or off`}
+                  disabled={readOnly}
+                />
+              ) : (
+                <span className="text-xs text-gray-400">
+                  {g.status === "built" ? "No switch" : "—"}
+                </span>
+              )}
             </div>
             <button
               className="mt-2 text-xs font-medium text-teal-700 dark:text-teal-300"

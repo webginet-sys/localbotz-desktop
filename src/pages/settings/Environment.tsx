@@ -1,12 +1,51 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Page, Row, Section } from "./common";
 import { useSettings } from "../../lib/settings";
+import { sidecar, type GitAccountsStatus } from "../../lib/sidecar";
 
 export default function Environment() {
   const { settings, update } = useSettings();
   const [draft, setDraft] = useState(settings.cloudSandboxUrl);
   const [saved, setSaved] = useState(false);
   const configured = settings.cloudSandboxUrl.trim() !== "";
+  const [gitStatus, setGitStatus] = useState<GitAccountsStatus | null>(null);
+  const [gitError, setGitError] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    sidecar
+      .gitAccountsStatus()
+      .then((status) => {
+        if (!cancelled) setGitStatus(status);
+      })
+      .catch((e: Error) => {
+        if (!cancelled) setGitError(e.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const ghAccounts = gitStatus?.gh.accounts ?? [];
+  const ghActive = ghAccounts.find((a) => a.active) ?? ghAccounts[0];
+  const githubPill = gitError
+    ? "Could not check"
+    : !gitStatus
+      ? "Checking…"
+      : !gitStatus.gh.installed
+        ? "gh not installed"
+        : ghActive
+          ? `Connected: ${ghActive.username}`
+          : "Not signed in";
+  const githubHint = gitError
+    ? `Could not read GitHub status from the sidecar (${gitError}).`
+    : !gitStatus
+      ? "Checking the gh CLI on this computer…"
+      : !gitStatus.gh.installed
+        ? "The gh CLI is not installed on this computer. Install it and sign in, then manage identities on the Git Accounts page."
+        : ghActive
+          ? `Signed in to ${ghActive.host} as ${ghActive.username} via the gh CLI. Manage identities on the Git Accounts page.`
+          : "The gh CLI is installed but no account is signed in. Run `gh auth login`, then manage identities on the Git Accounts page.";
 
   return (
     <Page title="Environment" sub="Where agents run — picked from the Home ask box.">
@@ -65,8 +104,14 @@ export default function Environment() {
         />
         <Row
           label="Terminal shell"
+          hint="Planned — agent commands run directly without a shell today, so there is no shell to pick yet. This selector is disabled and saves nothing."
           control={
-            <select className="input !w-auto" defaultValue="default" aria-label="Terminal shell">
+            <select
+              className="input !w-auto"
+              defaultValue="default"
+              aria-label="Terminal shell (planned, not available yet)"
+              disabled
+            >
               <option value="default">System default</option>
               <option value="powershell">PowerShell</option>
               <option value="cmd">Command Prompt</option>
@@ -84,8 +129,10 @@ export default function Environment() {
       <Section title="GitHub">
         <Row
           label="GitHub integration (gh CLI)"
-          hint="Not configured yet. Install the gh CLI and sign in to connect it."
-          control={<span className="pill">Not connected</span>}
+          hint={githubHint}
+          control={
+            <span className={`pill ${ghActive ? "" : "warn"}`}>{githubPill}</span>
+          }
         />
       </Section>
     </Page>

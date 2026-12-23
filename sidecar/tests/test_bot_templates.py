@@ -1,7 +1,7 @@
 """Bot template tests — signed VPS manifest + built-in fallback.
 
-Run:  /home/hatch/workspace/.scratch/lb-license-venv/bin/python \
-        -m pytest sidecar/tests/test_bot_templates.py -q
+Run:  python3 -m pip install -r requirements-dev.txt && \
+        python3 -m pytest sidecar/tests/test_bot_templates.py -q
 """
 
 import base64
@@ -16,23 +16,19 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import bot_templates  # noqa: E402
 from localbotz_sidecar import Sidecar  # noqa: E402
 
-TEST_KEY_PEM = Path(
-    "/home/hatch/workspace/.scratch/lb-test-signing-key.pem")
+from signing_key_fixture import (  # noqa: E402
+    private_key, public_key_b64, using_external_key)
 
 
 def _test_key_b64() -> str:
-    """Public key matching the test signing key, derived from the PEM
-    (the TEST key b64 in the task brief does not match this PEM)."""
-    from cryptography.hazmat.primitives.serialization import (
-        Encoding, PublicFormat, load_pem_private_key)
-    key = load_pem_private_key(TEST_KEY_PEM.read_bytes(), None)
-    der = key.public_key().public_bytes(
-        Encoding.DER, PublicFormat.SubjectPublicKeyInfo)
-    return base64.b64encode(der).decode()
+    """Public half of the ephemeral TEST-ONLY keypair (see
+    signing_key_fixture.py)."""
+    return public_key_b64()
 TEST_GATEWAY = "http://127.0.0.1:18099"
 
 PACK = [
@@ -49,9 +45,7 @@ PACK = [
 
 
 def _sign(payload: dict) -> dict:
-    from cryptography.hazmat.primitives.serialization import (
-        load_pem_private_key)
-    key = load_pem_private_key(TEST_KEY_PEM.read_bytes(), None)
+    key = private_key()
     canonical = json.dumps(payload, sort_keys=True,
                            separators=(",", ":")).encode()
     sig = base64.b64encode(key.sign(canonical)).decode()
@@ -180,6 +174,12 @@ def test_bundled_list_is_exactly_the_14():
 
 
 def test_real_test_gateway_if_running(tmp_path, monkeypatch):
+    if not using_external_key():
+        # A separately running gateway signs with its own key, which
+        # the ephemeral test keypair cannot verify. Point
+        # LOCALBOTZ_TEST_SIGNING_KEY_FILE at the gateway's PEM to run.
+        pytest.skip("set LOCALBOTZ_TEST_SIGNING_KEY_FILE to the "
+                    "test gateway's key to run this")
     try:
         with urllib.request.urlopen(TEST_GATEWAY + "/v1/templates",
                                    timeout=3) as resp:

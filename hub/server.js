@@ -81,6 +81,22 @@ function networkSettings() {
     remoteWebInterface: Boolean(st.remoteWebInterface),
   };
 }
+// Memory limit (Settings > General): the hub only stores this
+// value — it loads no local models itself. Enforcement is in the
+// sidecar's LocalBotz Engine, which refuses to load a model whose
+// estimated size exceeds the cap (applied live, no restart).
+// Labelled here so nobody reads the stored setting as hub-enforced.
+function memoryLimitInfo() {
+  const gb = Number((store.state.settings || {}).memoryLimitGb) || 0;
+  return {
+    memoryLimitGb: gb,
+    enforcedBy: 'LocalBotz Engine (sidecar) on local model load',
+    hubEnforced: false,
+    note: gb > 0
+      ? `Local models estimated over ${gb} GB are refused at load.`
+      : 'No RAM cap set for local models (0 = no limit).',
+  };
+}
 function effectiveHost() {
   if (process.env.HOST) return process.env.HOST;
   const n = networkSettings();
@@ -1390,6 +1406,7 @@ async function handleAdmin(req, res, url) {
 
   if (p === '/api/admin/settings' && req.method === 'GET') {
     return sendJson(res, 200, { settings: store.state.settings,
+      memoryLimit: memoryLimitInfo(),
       network: { ...networkSettings(), listeningHost: effectiveHost(),
         port: PORT, lanAddresses: lanAddresses(),
         networkKey: (() => { const k = store.state.hubKeys.find((x) => x.name === 'Network access' && x.enabled);
@@ -1456,6 +1473,7 @@ async function handleAdmin(req, res, url) {
     const n = networkSettings();
     const wanted = n.networkAccess ? n.bindAddress : '127.0.0.1';
     return sendJson(res, 200, { settings: store.state.settings,
+      memoryLimit: memoryLimitInfo(),
       restartRequired: !process.env.HOST && wanted !== effectiveHost() });
   }
 
@@ -1878,8 +1896,29 @@ async function handleAdmin(req, res, url) {
 // ---------- main router ----------
 const indexHtml = fs.readFileSync(path.join(__dirname, 'public', 'index.html'));
 
+// The desktop webview origin is http://tauri.localhost on Windows
+// (tauri://localhost elsewhere). Without CORS headers for it the
+// browser blocks every hub response ("Failed to fetch").
+const CORS_ORIGINS = new Set([
+  'http://tauri.localhost', 'https://tauri.localhost', 'tauri://localhost',
+]);
+function allowedCorsOrigin(origin) {
+  if (!origin) return null;
+  if (CORS_ORIGINS.has(origin)) return origin;
+  if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return origin;
+  return null;
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  const corsOrigin = allowedCorsOrigin(req.headers.origin);
+  if (corsOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    res.setHeader('Vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   try {
     if (!isLoopback(req) && !networkSettings().remoteWebInterface &&
         (url.pathname === '/' || url.pathname.startsWith('/api/admin/'))) {
@@ -1959,4 +1998,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { server, store };
+module.exports = { server, store, allowedCorsOrigin };

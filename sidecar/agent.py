@@ -214,7 +214,7 @@ class RunManager:
                     run["final_reply"] = text
                     run["current_text"] = ""
                     sidecar.add_message(run["session_id"], "assistant", text,
-                                        model=run["resolved_model"], tokens=run["tokens"],
+                                        model=run.get("resolved_model") or "", tokens=run["tokens"],
                                         stopped=run["_stop"].is_set())
                     if run["tokens"]:
                         sidecar.record_usage(run["resolved_model"], run["tokens"], kind="chat")
@@ -250,7 +250,7 @@ class RunManager:
                                "check the steps above and try again in plainer words.")
                         run["final_reply"] = msg
                         sidecar.add_message(run["session_id"], "assistant", msg,
-                                            model=run["resolved_model"], tokens=run["tokens"])
+                                            model=run.get("resolved_model") or "", tokens=run["tokens"])
                         run["status"] = "done"
                         return
             # Step cap reached.
@@ -260,19 +260,19 @@ class RunManager:
                    "continue.")
             run["final_reply"] = msg
             sidecar.add_message(run["session_id"], "assistant", msg,
-                                model=run["resolved_model"], tokens=run["tokens"])
+                                model=run.get("resolved_model") or "", tokens=run["tokens"])
         except RunError as e:
             run["status"] = "error"
             run["error"] = str(e)
             sidecar.add_message(run["session_id"], "assistant",
-                                f"The run failed: {e}", model=run["resolved_model"],
+                                f"The run failed: {e}", model=run.get("resolved_model") or "",
                                 tokens=run["tokens"])
         except Exception as e:  # never leave a run hanging
             run["status"] = "error"
             run["error"] = f"Unexpected error: {e}"
             try:
                 sidecar.add_message(run["session_id"], "assistant",
-                                    f"The run failed: {e}", model=run["resolved_model"],
+                                    f"The run failed: {e}", model=run.get("resolved_model") or "",
                                     tokens=run["tokens"])
             except Exception:
                 pass
@@ -284,7 +284,7 @@ class RunManager:
         partial = (run["current_text"] or "").strip()
         if partial:
             sidecar.add_message(run["session_id"], "assistant", partial,
-                                model=run["resolved_model"], tokens=run["tokens"],
+                                model=run.get("resolved_model") or "", tokens=run["tokens"],
                                 stopped=True)
 
     def _build_transcript(self, run: dict) -> None:

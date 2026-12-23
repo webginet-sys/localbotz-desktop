@@ -52,7 +52,7 @@ export interface AppSettings {
   hubMemoryLimitGb: number;
   hubUnloadIdleMinutes: number;
   browserEnabled: boolean;
-  browserChoice: "builtin" | "chrome";
+  browserChoice: "builtin" | "lightpanda" | "chrome";
   browserHomePage: string;
   browserApproval: "ask" | "always";
   shortcuts: Record<string, string>;
@@ -158,6 +158,82 @@ const CUSTOM_VARS = [
   "--input-bg",
 ];
 
+
+/** Reply-language names for the managed instruction line below. */
+export const LANGUAGE_NAMES: Record<string, string> = {
+  en: "English",
+  ar: "Arabic",
+  de: "German",
+  es: "Spanish",
+  fr: "French",
+  zh: "Chinese",
+};
+
+const LANGUAGE_LINE = /^\[LocalBotz language\].*$/m;
+
+/**
+ * The sidecar builds every session's system prompt from the
+ * `globalInstructions` setting (agent.py `_build_transcript`); it does
+ * not read a `language` key. So the Language selector is wired for
+ * real by keeping one clearly-marked instruction line in
+ * globalInstructions (visible/editable in Settings > Memory).
+ * English removes the line. The interface itself stays English.
+ */
+export function withLanguageInstruction(
+  instructions: string,
+  language: string,
+): string {
+  const rest = instructions.replace(LANGUAGE_LINE, "").replace(/\n{3,}/g, "\n\n").trim();
+  const name = LANGUAGE_NAMES[language];
+  if (!name || language === "en") return rest;
+  const line =
+    `[LocalBotz language] Reply in ${name} unless the user writes ` +
+    `in another language, then reply in that language.`;
+  return rest ? `${rest}\n${line}` : line;
+}
+
+/**
+ * Effects for the Translucent / Two-rows-of-tabs toggles. index.css
+ * has no rules for them, so applyAppearance injects this one style
+ * element; the classes on <html> switch the rules on and off.
+ * Translucency is in-app only (panels over the app background) — the
+ * OS window itself stays opaque. The tab bar is the TitleTabs root
+ * inside App's .title-tabs-wrap.
+ */
+const EFFECTS_CSS = `
+html.translucent-window body {
+  background:
+    radial-gradient(120% 90% at 15% 0%, var(--accent-soft) 0%, transparent 55%),
+    var(--bg);
+}
+html.translucent-window .card,
+html.translucent-window #root aside,
+html.translucent-window .tab.active {
+  background: color-mix(in srgb, var(--surface) 80%, transparent);
+  backdrop-filter: blur(14px) saturate(1.25);
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+}
+html.two-rows-tabs .title-tabs-wrap > div {
+  flex-wrap: wrap;
+  max-height: 4.75rem;
+  overflow-y: auto;
+  align-items: flex-end;
+}
+html:not(.two-rows-tabs) .title-tabs-wrap > div {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+html:not(.two-rows-tabs) .title-tabs-wrap .tab { flex-shrink: 0; }
+`;
+
+function ensureEffectsStyle() {
+  if (document.getElementById("localbotz-appearance-effects")) return;
+  const el = document.createElement("style");
+  el.id = "localbotz-appearance-effects";
+  el.textContent = EFFECTS_CSS;
+  document.head.appendChild(el);
+}
+
 function applyAppearance(s: AppSettings) {
   const root = document.documentElement;
   const dark =
@@ -196,6 +272,10 @@ function applyAppearance(s: AppSettings) {
   root.style.setProperty("--density", s.density === "compact" ? "0.85" : "1");
   root.style.setProperty("--font-ui", s.interfaceFont);
   root.style.setProperty("--font-code", s.codeFont);
+  ensureEffectsStyle();
+  root.classList.toggle("translucent-window", s.translucent);
+  root.classList.toggle("two-rows-tabs", s.twoRowsOfTabs);
+  root.lang = LANGUAGE_NAMES[s.language] ? s.language : "en";
   root.classList.toggle("high-contrast", s.contrast === "high");
   root.classList.toggle("reduce-motion", s.reduceMotion);
 }
@@ -239,6 +319,16 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
             ...((saved.shortcuts as Record<string, string> | undefined) ?? {}),
           },
         } as AppSettings;
+        const syncedInstructions = withLanguageInstruction(
+          merged.globalInstructions,
+          merged.language,
+        );
+        if (syncedInstructions !== merged.globalInstructions) {
+          merged.globalInstructions = syncedInstructions;
+          void sidecar
+            .putSettings({ globalInstructions: syncedInstructions })
+            .catch(() => null);
+        }
         setSettings(merged);
         applyAppearance(merged);
         setLoaded(true);
@@ -256,6 +346,15 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
 
   const update = useCallback(
     async (patch: Partial<AppSettings>) => {
+      if (patch.language !== undefined && patch.globalInstructions === undefined) {
+        patch = {
+          ...patch,
+          globalInstructions: withLanguageInstruction(
+            settings.globalInstructions,
+            patch.language,
+          ),
+        };
+      }
       const next = { ...settings, ...patch };
       setSettings(next);
       applyAppearance(next);
