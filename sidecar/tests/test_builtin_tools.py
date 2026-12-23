@@ -16,7 +16,7 @@ EXPECTED = ["Memory", "Web browsing", "Skill store", "Documents",
             "Credentials", "Works", "Image generation",
             "Video generation", "Agent management", "Cards",
             "Calculator", "Message", "Goal", "Task tools",
-            "Canvas", "LocalBotz Agent"]
+            "Canvas", "Planner", "LocalBotz Agent"]
 
 
 class BuiltinToolsTest(unittest.TestCase):
@@ -42,10 +42,10 @@ class BuiltinToolsTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_registry_has_16_tools_in_order(self):
+    def test_registry_has_17_tools_in_order(self):
         self.assertEqual([t["name"] for t in TOOLS], EXPECTED)
         listing = self.store.list_tools()
-        self.assertEqual(listing["count"], 16)
+        self.assertEqual(listing["count"], 17)
         for tool in listing["tools"]:
             self.assertTrue(tool["icon"])
             self.assertTrue(tool["description"])
@@ -164,7 +164,7 @@ class BuiltinToolsTest(unittest.TestCase):
         status, payload = builtin_tools_routes(
             self.store, "GET", "/builtin-tools/list", {}, None)
         self.assertEqual(status, 200)
-        self.assertEqual(payload["count"], 16)
+        self.assertEqual(payload["count"], 17)
         status, payload = builtin_tools_routes(
             self.store, "POST", "/builtin-tools/call", {},
             {"tool": "calculator", "action": "calculate",
@@ -178,6 +178,43 @@ class BuiltinToolsTest(unittest.TestCase):
         probe = self.store.test_tool("localbotz", "memory")
         self.assertFalse(probe["ok"])
         self.assertIn("not available", probe["message"])
+
+    def test_planner_tool_search_create_append_approval(self):
+        from planner import PlannerStore
+        planner = PlannerStore(self.tmp.name + "-planner")
+
+        class FakeSidecar:
+            def planner_store(self_inner):
+                return planner
+        store = BuiltinToolsStore(self.tmp.name + "-tools",
+                                  sidecar=FakeSidecar())
+        overview = store.call("content-planner", "planner", "overview")
+        titles = [p["title"] for p in overview["result"]["pages"]]
+        self.assertIn("Content plan", titles)
+        found = store.call("content-planner", "planner", "search",
+                           {"query": "Clients"})
+        self.assertTrue(found["result"]["pages"])
+        # Mutating actions ask first (default permission: ask).
+        pending = store.call("content-planner", "planner",
+                             "create_page", {"title": "Launch notes"})
+        self.assertEqual(pending["status"], "needs_approval")
+        self.assertEqual(planner.search("Launch notes"), [])
+        decided = store.decide_approval(pending["approval_id"],
+                                        "approve")
+        page = decided["call"]["result"]["page"]
+        store.set_agent_tool("content-planner", "planner",
+                             {"permission": "allow"})
+        added = store.call("content-planner", "planner", "append",
+                           {"page_id": page["id"],
+                            "text": "Post Part 5", "type": "todo"})
+        self.assertEqual(added["status"], "ok")
+        clients = planner.search("Clients")[0]
+        row = store.call("content-planner", "planner", "add_row",
+                         {"database_id": clients["id"],
+                          "title": "New client"})
+        self.assertEqual(row["result"]["row"]["title"], "New client")
+        names = [t["name"] for t in store.mcp_tools()]
+        self.assertIn("builtin_planner_search", names)
 
 
 if __name__ == "__main__":

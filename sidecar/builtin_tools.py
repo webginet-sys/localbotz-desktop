@@ -1,9 +1,9 @@
 """Built-in Tools for LocalBotz agents.
 
-Sixteen built-in tools (Memory, Web browsing, Skill store,
+Seventeen built-in tools (Memory, Web browsing, Skill store,
 Documents, Credentials, Works, Image generation, Video generation,
 Agent management, Cards, Calculator, Message, Goal, Task tools,
-Canvas, LocalBotz Agent), each mapping onto an existing LocalBotz
+Canvas, Planner, LocalBotz Agent), each mapping onto an existing LocalBotz
 module. Per agent each tool can be enabled/disabled with a
 permission of ask / allow / deny:
 
@@ -217,6 +217,31 @@ TOOLS = [
          _action("run", "Run a canvas workflow", mutating=True,
                  args={"workflow_id": "string",
                        "input": "string (optional)"})]},
+    {"id": "planner", "name": "Planner", "icon": "📒",
+     "description": "Search and read Planner pages and databases "
+                    "(Content plan, Clients, This week); create "
+                    "pages, append notes and add database rows. "
+                    "Changes ask for approval first; agents "
+                    "cannot delete Planner pages.",
+     "module": "Planner", "view": "planner",
+     "default_permission": "ask",
+     "actions": [
+         _action("overview", "List Planner pages, favorites and recent"),
+         _action("search", "Search Planner pages by title/text",
+                 args={"query": "string"}),
+         _action("page", "Open one Planner page or database",
+                 args={"page_id": "string"}),
+         _action("create_page", "Create a Planner page or database",
+                 mutating=True,
+                 args={"title": "string",
+                       "kind": "page|database (optional)"}),
+         _action("append", "Append a text/to-do block to a page",
+                 mutating=True,
+                 args={"page_id": "string", "text": "string",
+                       "type": "text|todo (optional)"}),
+         _action("add_row", "Add a row to a Planner database",
+                 mutating=True,
+                 args={"database_id": "string", "title": "string"})]},
     {"id": "localbotz-agent", "name": "LocalBotz Agent",
      "icon": "🦾",
      "description": "The built-in LocalBotz agent itself — status, "
@@ -933,6 +958,65 @@ class BuiltinToolsStore:
             raise BuiltinToolsError("Which canvas workflow?")
         return multi.run_workflow(
             workflow_id, _clean(args.get("input"), 4000))
+
+    def _do_planner(self, agent, tool, action, args):
+        planner = self._module("planner_store")
+        if planner is None:
+            self._unavailable(tool)
+        try:
+            if action == "overview":
+                return planner.overview()
+            if action == "search":
+                query = _clean(args.get("query"), 300)
+                if not query:
+                    raise BuiltinToolsError("Search Planner for what?")
+                return {"pages": planner.search(query)}
+            if action == "page":
+                page_id = _clean(args.get("page_id"), 120)
+                if not page_id:
+                    raise BuiltinToolsError("Which Planner page?")
+                page = planner.get(page_id)
+                if page.get("kind") == "database":
+                    return {"page": page,
+                            "database": planner.query_db(page_id)}
+                return {"page": page}
+            if action == "create_page":
+                title = _clean(args.get("title"), 200)
+                if not title:
+                    raise BuiltinToolsError("Give the page a title.")
+                kind = _clean(args.get("kind"), 20).lower() or "page"
+                if kind not in ("page", "database"):
+                    raise BuiltinToolsError(
+                        "Planner kind must be page or database.")
+                return {"page": planner.create_page(
+                    title, icon="📒", kind=kind)}
+            if action == "append":
+                page_id = _clean(args.get("page_id"), 120)
+                text = _clean(args.get("text"), 4000)
+                if not page_id or not text:
+                    raise BuiltinToolsError(
+                        "Pick a Planner page and write the note.")
+                block_type = _clean(args.get("type"), 20).lower()
+                if block_type not in ("text", "todo"):
+                    block_type = "text"
+                block = planner.block_op(
+                    page_id, "add",
+                    block={"type": block_type, "text": text})
+                return {"page_id": page_id, "block": block}
+            database_id = _clean(
+                args.get("database_id") or args.get("page_id"), 120)
+            title = _clean(args.get("title"), 200)
+            if not database_id or not title:
+                raise BuiltinToolsError(
+                    "Pick a Planner database and give the row a title.")
+            props = args.get("props")
+            return {"row": planner.add_row(
+                database_id, title,
+                props=props if isinstance(props, dict) else None)}
+        except BuiltinToolsError:
+            raise
+        except Exception as exc:
+            raise BuiltinToolsError(f"Planner: {exc}")
 
     def _do_localbotz_agent(self, agent, tool, action, args):
         if action == "status":
