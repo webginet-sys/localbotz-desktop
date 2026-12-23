@@ -106,6 +106,205 @@ export interface HardwareInfo {
   suggested_reason: string;
 }
 
+export interface MachineModelFit {
+  id: string;
+  name: string;
+  weights_gb: number;
+  needed_gb: number;
+  ollama: string;
+  note: string;
+  rating: "runs_well" | "offload" | "too_big";
+  speed: string;
+  est_tok_per_sec: number | null;
+  gpu_fit_fraction: number;
+  fit_label: string;
+}
+
+export interface MachineInfo {
+  machine_name: string;
+  os: string;
+  cpu: { name: string; cores: number };
+  ram_total_gb: number;
+  ram_free_gb: number;
+  gpu: {
+    name: string;
+    vram_gb: number | null;
+    vram_used_gb: number | null;
+    shared: boolean;
+    source: string;
+  } | null;
+  disk_free_gb: number;
+  disk_total_gb: number;
+  models: MachineModelFit[];
+}
+
+export interface LocalProviderStatus {
+  label: string;
+  reachable: boolean;
+  url: string;
+  models: string[];
+  loaded?: { name: string; size_gb: number; vram_gb: number }[];
+}
+
+export interface EngineModelSettings {
+  thinking: "off" | "high";
+  system_prompt: string;
+  temperature: number;
+  max_output_tokens: number;
+  top_p: number;
+  context_length: number;
+  gpu_layers: number | null; // null = auto
+  seed: number | null; // null = random
+}
+
+export interface EngineModel extends MachineModelFit {
+  quant: string;
+  license: string;
+  downloadable: boolean;
+  installed: boolean;
+  installed_gb: number;
+  loaded: boolean;
+  display_name: string;
+  supports_thinking: boolean;
+  settings: EngineModelSettings;
+  recommended: EngineModelSettings;
+  settings_customized: boolean;
+  download: { status: string; downloaded_gb: number; total_gb: number; error: string | null } | null;
+  custom?: boolean;
+  gated?: boolean;
+  source_url?: string | null;
+  context_length?: number | null;
+}
+
+export interface EngineSettingsResult {
+  id: string;
+  settings: EngineModelSettings;
+  recommended: EngineModelSettings;
+  supports_thinking: boolean;
+  customized: boolean;
+  reload_required?: boolean;
+}
+
+export interface ConnectionTool {
+  id: string;
+  name: string;
+  installed: boolean;
+  status: "connected" | "not_connected" | "not_installed";
+  command: string | null;
+  config_path: string | null;
+  config_exists: boolean;
+  mcp: boolean;
+  note: string;
+  install_url: string;
+}
+
+export interface GitProfileInput {
+  label: string;
+  name: string;
+  email: string;
+  gh_username: string;
+  ssh_key_path: string;
+}
+
+export interface GitProfile extends GitProfileInput {
+  id: string;
+  active?: boolean;
+}
+
+export interface GitAccountsStatus {
+  git: { installed: boolean; version: string | null; path: string | null };
+  global: {
+    name: string | null;
+    email: string | null;
+    credential_helper: string | null;
+    ssh_command: string | null;
+  };
+  repo: {
+    path: string;
+    name: string | null;
+    email: string | null;
+    ssh_command: string | null;
+  } | null;
+  gh: {
+    installed: boolean;
+    path: string | null;
+    accounts: { host: string; username: string; active: boolean }[];
+  };
+  ssh_keys: {
+    name: string;
+    path: string;
+    has_public: boolean;
+    fingerprint: string | null;
+    type: string | null;
+    bits: number | null;
+  }[];
+  github_known_host: boolean;
+  profiles: GitProfile[];
+  backups: {
+    id: string;
+    ts: number;
+    scope: string;
+    repo_path: string | null;
+    profile_label: string;
+  }[];
+}
+
+export interface GitProfilePreview {
+  profile: GitProfile;
+  scope: string;
+  repo_path: string | null;
+  changes: string[];
+  commands: string[];
+  previous: {
+    name: string | null;
+    email: string | null;
+    ssh_command: string | null;
+    gh_active: string | null;
+  };
+}
+
+export interface HfQuant {
+  file: string;
+  quant: string;
+  size_gb: number;
+  rating: "runs_well" | "offload" | "too_big";
+  fit_label: string;
+  est_tok_per_sec: number | null;
+  gpu_fit_fraction: number;
+  needed_gb: number;
+  best: boolean;
+}
+
+export interface HfModel {
+  repo: string;
+  author: string;
+  downloads: number;
+  likes: number;
+  gated: boolean;
+  license: string | null;
+  quant_count: number;
+  quants: HfQuant[];
+  best_quant: HfQuant | null;
+  rating: string;
+  fit_label: string;
+  est_tok_per_sec: number | null;
+  url: string;
+}
+
+export interface EngineStatus {
+  backend: string;
+  loaded: {
+    id: string;
+    display_name: string;
+    backend: string;
+    weights_gb_estimate: number;
+    context_gb_estimate: number;
+    license: string;
+  } | null;
+  idle_unload_minutes: number;
+  ram_cap_gb: number;
+}
+
 export interface ChatSession {
   id: string;
   title: string;
@@ -256,6 +455,58 @@ async function requestStream<T>(
   }
 }
 
+// -- Video Kit -------------------------------------------------------
+export type VoiceProvider = "elevenlabs" | "ai33" | "none";
+
+export interface VideoKitScene {
+  text: string;
+  media: string | null;
+  score: number | null;
+}
+
+export type VideoKitStep =
+  | string
+  | { name?: string; step?: string; status?: string; detail?: string; error?: string | null };
+
+export interface VideoKitProject {
+  id: string;
+  title: string;
+  script: string;
+  voice_provider: VoiceProvider | string;
+  voice_id: string;
+  media: string[];
+  scenes: VideoKitScene[];
+  status: string;
+  /** 0–100 (a 0–1 fraction is also tolerated by the UI). */
+  progress: number;
+  steps: VideoKitStep[];
+  output: string | null;
+  error: string | null;
+  encoder: string | null;
+  created_at: string | number;
+  updated_at: string | number;
+}
+
+export interface VideoKitCreate {
+  title: string;
+  script: string;
+  voice_provider: VoiceProvider;
+  voice_id: string;
+  media: string[];
+}
+
+/** Secret-store names for Video Kit / YouTube keys. Values are
+ * entered in the app only and never displayed back. */
+export const SECRET_ELEVENLABS = "elevenlabs-api-key";
+export const SECRET_AI33 = "ai33-api-key";
+export const SECRET_YOUTUBE = "youtube-api-key";
+
+// -- YouTube research -------------------------------------------------
+/** Research endpoints return JSON objects/arrays whose exact shape
+ * varies per tab; the page renders known fields as tables and falls
+ * back to a pretty-JSON summary. */
+export type YouTubeResult = Record<string, unknown> | unknown[];
+
 export const sidecar = {
   health: () => request<{ ok: boolean; version: string }>("GET", "/health"),
   device: () => request<DeviceInfo>("GET", "/device"),
@@ -341,6 +592,19 @@ export const sidecar = {
       "GET",
       `/secrets/present?name=${encodeURIComponent(name)}`,
     ),
+  getNetworkKey: () =>
+    request<{ value: string | null }>("GET", "/secrets/get?name=network-api-key"),
+  storage: () =>
+    request<{
+      data_dir: string; models_dir: string;
+      data_bytes: number; models_bytes: number;
+      disk_total_bytes: number; disk_free_bytes: number;
+      folders: string[];
+      downloaded: { id: string; name: string; quant: string | null;
+        installed_gb: number | null; loaded: boolean }[];
+    }>("GET", "/storage"),
+  hfStatus: () =>
+    request<{ signed_in: boolean; source: string | null }>("GET", "/hf/status"),
   deleteSecret: (name: string) =>
     request<{ ok: boolean }>("POST", "/secrets/delete", { name }),
   starters: () =>
@@ -351,6 +615,80 @@ export const sidecar = {
       "GET",
       "/vps/starters",
     ),
+  connections: () =>
+    request<{ tools: ConnectionTool[] }>("GET", "/connections"),
+  connectionPreview: (tool: string, hubUrl: string, alias: string) =>
+    request<{ tool: string; config_path: string | null; changes: string[] }>(
+      "POST", "/connections/preview", { tool, hub_url: hubUrl, alias }),
+  connectionConnect: (tool: string, hubUrl: string, hubKey: string, alias: string) =>
+    request<{ ok: boolean; config_path: string | null; backup: string | null;
+              base_url: string; model: string; note?: string }>(
+      "POST", "/connections/connect",
+      { tool, hub_url: hubUrl, hub_key: hubKey, alias }),
+  connectionDisconnect: (tool: string) =>
+    request<{ ok: boolean; removed?: boolean; note?: string }>(
+      "POST", "/connections/disconnect", { tool }),
+  gitAccountsStatus: (repo?: string) =>
+    request<GitAccountsStatus>(
+      "GET", `/git-accounts/status${repo ? `?repo=${encodeURIComponent(repo)}` : ""}`),
+  gitProfileAdd: (p: GitProfileInput) =>
+    request<{ profile: GitProfile }>("POST", "/git-accounts/profiles", p),
+  gitProfileUpdate: (id: string, p: GitProfileInput) =>
+    request<{ profile: GitProfile }>(
+      "POST", "/git-accounts/profiles/update", { id, ...p }),
+  gitProfileDelete: (id: string) =>
+    request<{ deleted: string }>(
+      "POST", "/git-accounts/profiles/delete", { id }),
+  gitProfilePreview: (id: string, scope: string, repoPath?: string) =>
+    request<GitProfilePreview>("POST", "/git-accounts/preview",
+      { id, scope, repo_path: repoPath || null }),
+  gitProfileApply: (id: string, scope: string, repoPath?: string) =>
+    request<{ applied: string; backup_id: string }>(
+      "POST", "/git-accounts/apply",
+      { id, scope, repo_path: repoPath || null }),
+  gitProfileRestore: (backupId: string) =>
+    request<{ restored: string }>(
+      "POST", "/git-accounts/restore", { backup_id: backupId }),
+  engineHfSearch: (q: string, filter: string) =>
+    request<{ ok: boolean; results: HfModel[]; error?: string }>(
+      "GET", `/engine/hf/search?q=${encodeURIComponent(q)}&filter=${filter}`),
+  engineHfResolve: (link: string) =>
+    request<{ ok: boolean; result?: HfModel; error?: string }>(
+      "POST", "/engine/hf/resolve", { link }),
+  engineFamilies: () =>
+    request<{ families: string[]; note: string }>("GET", "/engine/families"),
+  engineRegisterCustom: (entry: Record<string, unknown>) =>
+    request<{ id: string; already: boolean; gated?: boolean }>(
+      "POST", "/engine/custom", entry),
+  engineDelete: (id: string) =>
+    request<{ id: string; file_removed: boolean }>("POST", "/engine/delete", { id }),
+  engineFolders: () =>
+    request<{ folders: string[]; models_dir: string }>("GET", "/engine/folders"),
+  engineAddFolder: (folder: string) =>
+    request<{ folder: string; imported: string[] }>(
+      "POST", "/engine/folders", { folder }),
+  githubUpdates: (channel: "latest" | "beta") =>
+    request<{
+      state: "up_to_date" | "update_available" | "no_releases" | "error";
+      current: string;
+      channel: string;
+      latest_version: string | null;
+      release_url: string | null;
+      download_url: string | null;
+      prerelease: boolean;
+      update_available: boolean;
+      note: string;
+      error?: string;
+    }>("GET", `/updates/github?channel=${channel}`),
+  aboutInfo: () =>
+    request<{
+      app_version: string;
+      data_dir: string;
+      engine_backend: string;
+      engine_loaded: string | null;
+    }>("GET", "/about/info"),
+  openDataDir: () =>
+    request<{ ok: boolean; data_dir: string }>("POST", "/about/open-data-dir"),
   updatesLatest: (notify = false) =>
     request<{
       version?: string | null;
@@ -375,6 +713,22 @@ export const sidecar = {
       error?: string;
     }>("GET", "/ollama/models"),
   ollamaHardware: () => request<HardwareInfo>("GET", "/ollama/hardware"),
+  machine: (refresh = false) =>
+    request<MachineInfo>("GET", `/machine${refresh ? "?refresh=1" : ""}`),
+  machineProviders: () =>
+    request<Record<string, LocalProviderStatus>>("GET", "/machine/providers"),
+  engineStatus: () => request<EngineStatus>("GET", "/engine/status"),
+  engineCatalog: () =>
+    request<{ models: EngineModel[] }>("GET", "/engine/catalog"),
+  engineDownload: (id: string) =>
+    request<{ status: string }>("POST", "/engine/download", { id }),
+  engineLoad: (id: string) =>
+    request<Record<string, unknown>>("POST", "/engine/load", { id }),
+  engineUnload: () => request<{ unloaded: string | null }>("POST", "/engine/unload"),
+  engineSaveSettings: (id: string, settings: EngineModelSettings) =>
+    request<EngineSettingsResult>("POST", "/engine/settings", { id, settings }),
+  engineResetSettings: (id: string) =>
+    request<EngineSettingsResult>("POST", "/engine/settings/reset", { id }),
   ollamaDelete: (name: string) =>
     request<{ ok: boolean; deleted: string }>(
       "DELETE",
@@ -620,6 +974,42 @@ export const sidecar = {
     request<LaunchAtLoginStatus>("GET", "/launch-at-login"),
   setLaunchAtLogin: (enabled: boolean) =>
     request<LaunchAtLoginStatus>("POST", "/launch-at-login", { enabled }),
+
+  // -- Video Kit ------------------------------------------------------
+  videokitCreate: (body: VideoKitCreate) =>
+    request<VideoKitProject | { project: VideoKitProject }>(
+      "POST",
+      "/videokit/projects",
+      body,
+    ),
+  videokitList: () =>
+    request<{ projects: VideoKitProject[] }>("GET", "/videokit/projects"),
+  videokitGet: (id: string) =>
+    request<VideoKitProject | { project: VideoKitProject }>(
+      "GET",
+      `/videokit/projects/${encodeURIComponent(id)}`,
+    ),
+  videokitRun: (id: string) =>
+    request<VideoKitProject | { project: VideoKitProject }>(
+      "POST",
+      `/videokit/projects/${encodeURIComponent(id)}/run`,
+      {},
+    ),
+
+  // -- YouTube research (official Data API, user's own key) ----------
+  youtubeOutliers: (channel: string) =>
+    request<YouTubeResult>("POST", "/youtube/outliers", { channel }),
+  youtubeTitles: (channel: string) =>
+    request<YouTubeResult>("POST", "/youtube/titles", { channel }),
+  youtubeCompetitors: (channels: string[]) =>
+    request<YouTubeResult>("POST", "/youtube/competitors", { channels }),
+  youtubeTrends: (region: string, categoryId: string) =>
+    request<YouTubeResult>("POST", "/youtube/trends", {
+      region,
+      category_id: categoryId,
+    }),
+  youtubeTranscript: (video: string) =>
+    request<YouTubeResult>("POST", "/youtube/transcript", { video }),
 };
 
 export interface RunStep {

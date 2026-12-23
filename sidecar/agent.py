@@ -19,8 +19,10 @@ Model support:
     answers with a fenced JSON tool call instead is understood too.
   * AirLLM — prompt-based: the tool list + JSON format go in the system
     prompt, and the reply is parsed for a tool call.
-  * Cloud models — no tool chat in this milestone; a run with one is
-    refused honestly instead of faked.
+  * Creator Hub aliases (hub:hub-cheap/fast/quality) and legacy
+    cloud:<provider> picks — routed through the merged Creator Hub
+    sidecar (official provider APIs, load balancing, failover);
+    OpenAI-style tool calling, fenced-JSON understood too.
 
 Runs live in memory; what the user sees (messages + tool steps) is
 persisted in the SQLite messages table, so chat history survives a
@@ -153,6 +155,20 @@ class RunManager:
             run["_approval"].set()
         return _public(run)
 
+    def stop_all(self) -> dict:
+        """Emergency stop: stop every active run now."""
+        with self._lock:
+            runs = list(self.runs.values())
+        stopped = 0
+        for run in runs:
+            if run["status"] in ("running", "waiting_approval"):
+                run["_stop"].set()
+                if run["status"] == "waiting_approval":
+                    run["_approval_decision"] = "deny"
+                    run["_approval"].set()
+                stopped += 1
+        return {"stopped_runs": stopped}
+
     def continue_run(self, run_id: str) -> dict:
         with self._lock:
             run = self.runs.get(run_id)
@@ -186,7 +202,7 @@ class RunManager:
             run["_provider"] = provider
             run["_model_name"] = name
             run["resolved_model"] = (
-                name if provider == "ollama" else f"airllm:{name}")
+                name if provider == "ollama" else f"{provider}:{name}")
             self._build_transcript(run)
             while run["step_count"] < run["max_steps"]:
                 if run["_stop"].is_set():
@@ -212,7 +228,7 @@ class RunManager:
                 # Keep the request in the transcript, so the next turn
                 # knows what it asked for (Ollama wants the native
                 # tool_calls shape; AirLLM gets the plain reply).
-                if run["model"].startswith("airllm:"):
+                if run["model"].startswith(("airllm:", "hub:", "cloud:")):
                     run["transcript"].append({"role": "assistant", "content": text})
                 else:
                     run["transcript"].append({
@@ -281,6 +297,27 @@ class RunManager:
         if instructions:
             transcript.append({"role": "system", "content": instructions[:4000]})
         session = sidecar.get_session(run["session_id"]) or {"messages": []}
+        # Agent Memory recall: inject relevant memories into the
+        # system prompt and record which ones were used on the run.
+        run["memories_used"] = []
+        try:
+            last_user = next(
+                (str(m.get("content") or "")
+                 for m in reversed(session.get("messages") or [])
+                 if m.get("role") == "user"), "")
+            if last_user and hasattr(sidecar, "agent_memory"):
+                recalled = sidecar.agent_memory().recall(
+                    last_user, scopes=["user", "team"])
+                if recalled.get("prompt_block"):
+                    transcript.append({
+                        "role": "system",
+                        "content": recalled["prompt_block"][:4000]})
+                    run["memories_used"] = [{
+                        "id": m["id"], "title": m["title"],
+                        "kind": m["kind"], "scope": m["scope"],
+                    } for m in recalled["memories"]]
+        except Exception:
+            run["memories_used"] = []  # recall never breaks a run
         messages = session.get("messages") or []
         # System messages (a bot's standing instructions, a continued
         # session's summary) always reach the model, even in a chat
@@ -314,12 +351,15 @@ class RunManager:
     # -- model calls ---------------------------------------------------
     def _resolve_model(self, run: dict) -> tuple[str, str]:
         """Returns (provider, model_name). provider is 'ollama' or
-        'airllm'. Raises RunError for cloud models and missing models."""
+        'airllm' or 'hub'. Raises RunError for missing models."""
         picked = run["model"]
+        if picked.startswith("hub:"):
+            alias = picked[len("hub:"):].strip() or "hub-cheap"
+            return "hub", alias
         if picked.startswith("cloud:"):
-            raise RunError(
-                "Cloud chat is not part of this milestone yet — pick a local "
-                "Ollama or AirLLM model to run the agent.")
+            # Legacy provider pick: the hub alias decides the actual
+            # provider/model (admin routes in the Hub dashboard).
+            return "hub", "hub-quality"
         if picked.startswith("airllm:"):
             name = picked[len("airllm:"):]
             if not name:
@@ -349,7 +389,38 @@ class RunManager:
         name = run["_model_name"]
         if provider == "ollama":
             return self._ollama_call(run, name)
+        if provider == "hub":
+            return self._hub_call(run, name)
         return self._airllm_call(run, name)
+
+    def _hub_call(self, run: dict, alias: str) -> tuple[str, list[dict], int]:
+        import hub_client
+
+        transcript = []
+        for msg in run["transcript"]:
+            role = msg.get("role")
+            if role == "tool":
+                # OpenAI tool results need tool_call_id; the hub
+                # providers accept the result as a user turn instead.
+                transcript.append({"role": "user",
+                                   "content": f"Tool result: {msg.get('content', '')}"})
+            elif role in ("user", "assistant", "system"):
+                transcript.append({"role": role, "content": msg.get("content", "")})
+        try:
+            text, tool_calls, tokens = hub_client.chat_stream(
+                self.sidecar, alias, transcript,
+                tools_mod.ollama_tool_schemas(
+                    tools_mod.enabled_tool_names(self.sidecar)),
+                on_text=lambda t: run.__setitem__("current_text", t),
+                should_stop=lambda: run["_stop"].is_set())
+        except hub_client.HubError as e:
+            raise RunError(str(e))
+        if not tool_calls:
+            parsed = _parse_fenced_tool_call(text)
+            if parsed:
+                tool_calls = parsed
+                text = _strip_fenced_json(text)
+        return text, tool_calls, tokens
 
     def _ollama_call(self, run: dict, model: str) -> tuple[str, list[dict], int]:
         import urllib.error
@@ -525,8 +596,20 @@ class RunManager:
         # Permission: read-only tools never need approval. Mutating
         # tools do, unless the mode allows them or the user already
         # said "always" for this tool + target in this session.
+        # Emergency stop: no tool runs while it is on.
+        if tools_mod.emergency_stopped(sidecar)["stopped"]:
+            tools_mod.log_tool(sidecar, run["session_id"], run["run_id"],
+                               tool, _approval_scope(tool, args), False,
+                               "Emergency stop is on.", 0)
+            _record("denied", "Emergency stop is on — tool blocked. "
+                              "Resume from Backup & Safety to continue.")
+            run["_stop"].set()
+            return
         needs_approval = False
-        if definition["mutating"]:
+        if tool in tools_mod.HIGH_RISK_TOOLS:
+            # High-risk tools always ask, in every permission mode.
+            needs_approval = True
+        elif definition["mutating"]:
             mode = run["permission_mode"]
             if mode == "full":
                 needs_approval = False
@@ -535,7 +618,7 @@ class RunManager:
             else:
                 needs_approval = True
         scope = _approval_scope(tool, args)
-        if (needs_approval and
+        if (needs_approval and tool not in tools_mod.HIGH_RISK_TOOLS and
                 tools_mod.is_always_allowed(sidecar, run["session_id"], tool, scope)):
             needs_approval = False
         if needs_approval:
@@ -543,6 +626,7 @@ class RunManager:
             run["pending_approval"] = {
                 "tool": tool, "args": step["args"],
                 "summary": step["summary"], "scope": scope,
+                "risk": tools_mod.tool_risk(tool),
             }
             run["_approval"].clear()
             run["_approval_decision"] = None

@@ -1,1 +1,61 @@
-{"dependencies":{"@tauri-apps/api":"^2.5.0","@tauri-apps/plugin-deep-link":"^2.3.0","@tauri-apps/plugin-notification":"^2.8.1","@tauri-apps/plugin-opener":"^2.4.0","jose":"^6.0.11","react":"^19.1.0","react-dom":"^19.1.0"},"description":"LocalBotz v2.0 — a local-first AI agent desktop app (Tauri + React + TypeScript + Python sidecar).","devDependencies":{"@tailwindcss/vite":"^4.1.11","@types/react":"^19.1.8","@types/react-dom":"^19.1.6","@vitejs/plugin-react":"^4.6.0","tailwindcss":"^4.1.11","typescript":"^5.8.3","vite":"^6.3.5"},"license":"MIT","name":"localbotz-tauri","private":true,"scripts":{"build":"tsc -b && vite build","dev":"vite","preview":"vite preview --port 1420 --strictPort","sidecar":"python3 sidecar/localbotz_sidecar.py","tauri":"tauri","test:sidecar":"python3 -m pytest sidecar/tests -v"},"type":"module","version":"2.0.0"}
+{
+  "dependencies": {
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-deep-link": "^2.3.0",
+    "@tauri-apps/plugin-notification": "^2.8.1",
+    "@tauri-apps/plugin-opener": "^2.4.0",
+    "jose": "^6.0.11",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.188.0"
+  },
+  "description": "LocalBotz — your private AI team on your own computer. Local GGUF models, smart routing with failover, employee/agent keys, budgets and usage tracking.",
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.11",
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@types/three": "^0.188.0",
+    "@vitejs/plugin-react": "^4.6.0",
+    "tailwindcss": "^4.1.11",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5"
+  },
+  "license": "MIT",
+  "name": "localbotz",
+  "private": true,
+  "scripts": {
+    "build": "tsc -b && vite build",
+    "dev": "vite",
+    "preview": "vite preview --port 1420 --strictPort",
+    "sidecar": "python3 sidecar/localbotz_sidecar.py",
+    "tauri": "tauri",
+    "test:sidecar": "python3 -m pytest sidecar/tests -v",
+    "hub": "node hub/server.js",
+    "test:hub": "node hub/test/run-tests.js"
+  },
+  "type": "module",
+  "version": "2.0.0",
+  "homepage": "https://localbotz.io",
+  "author": {
+    "name": "Webginet Enterprise Private Limited",
+    "url": "https://www.webginet.com"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/webginet-sys/localbotz-desktop.git"
+  },
+  "bugs": {
+    "url": "https://github.com/webginet-sys/localbotz-desktop/issues"
+  },
+  "keywords": [
+    "ai",
+    "local-llm",
+    "agents",
+    "gguf",
+    "tauri",
+    "ollama",
+    "mcp",
+    "desktop"
+  ]
+}

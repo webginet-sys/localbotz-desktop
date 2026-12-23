@@ -214,7 +214,7 @@ def test_status_installed_with_stub():
 def test_disk_free_uses_nearest_existing_parent():
     # Regression: the models dir may not exist yet. Measuring $HOME
     # instead would report the big home disk when the cache really
-    # sits on a small tmpfs (this sandbox's /tmp is 512 MB).
+    # sits on a small tmpfs (512 MB /tmp on the test runner).
     import airllm_provider as ap
 
     free_tmp = ap._disk_free_bytes(Path("/tmp/does-not-exist-xyz/hf"))

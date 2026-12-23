@@ -1,1 +1,66 @@
-{"$schema":"https://schema.tauri.app/config/2","app":{"security":{"csp":"default-src 'self'; connect-src 'self' http://127.0.0.1:* https://api.localbotz.io http://127.0.0.1:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'"},"windows":[{"height":800,"minHeight":600,"minWidth":900,"title":"LocalBotz","width":1280}]},"build":{"beforeBuildCommand":"npm run build","beforeDevCommand":"npm run dev","devUrl":"http://127.0.0.1:1420","frontendDist":"../dist"},"bundle":{"active":true,"category":"Productivity","externalBin":["binaries/localbotz_sidecar"],"icon":["icons/32x32.png","icons/128x128.png","icons/128x128@2x.png","icons/icon.ico"],"longDescription":"LocalBotz runs AI agents (bots) on your own computer with local models. A VPS you own handles sign-in, license activation and updates — nothing else leaves your PC.","resources":["../skills","../THIRD_PARTY_LICENSES"],"shortDescription":"Local-first AI agents on your own computer","targets":["nsis","msi"],"windows":{"nsis":{"installerIcon":"icons/icon.ico"}}},"identifier":"com.localbotz.app","plugins":{"deep-link":{"schemes":["localbotz"]}},"productName":"LocalBotz","version":"2.0.0"}
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:* https://api.localbotz.io http://127.0.0.1:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'"
+    },
+    "windows": [
+      {
+        "height": 800,
+        "minHeight": 600,
+        "minWidth": 900,
+        "title": "LocalBotz",
+        "width": 1280
+      }
+    ]
+  },
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist"
+  },
+  "bundle": {
+    "active": true,
+    "category": "Productivity",
+    "externalBin": [
+      "binaries/localbotz_sidecar"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "longDescription": "LocalBotz runs AI agents and open local models on your own computer, routes harder work to cloud APIs with your own keys, and gives every employee or coding agent a controlled key with budgets and usage tracking. By Webginet Enterprise Private Limited.",
+    "resources": [
+      "../skills",
+      "../THIRD_PARTY_LICENSES",
+      "../hub",
+      "../node-runtime"
+    ],
+    "shortDescription": "Your private AI team on your own computer",
+    "targets": [
+      "nsis",
+      "msi"
+    ],
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico"
+      }
+    },
+    "publisher": "Webginet Enterprise Private Limited",
+    "copyright": "\u00a9 2026 Webginet Enterprise Private Limited",
+    "homepage": "https://www.webginet.com"
+  },
+  "identifier": "com.localbotz.app",
+  "plugins": {
+    "deep-link": {
+      "schemes": [
+        "localbotz"
+      ]
+    }
+  },
+  "productName": "LocalBotz",
+  "version": "2.0.0"
+}

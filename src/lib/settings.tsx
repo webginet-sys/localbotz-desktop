@@ -32,6 +32,8 @@ export interface AppSettings {
   reduceMotion: boolean;
   language: string;
   launchAtLogin: boolean;
+  autoUpdateCheck: boolean;
+  releaseChannel: "latest" | "beta";
   linkPreviews: boolean;
   lastUsedFolder: string;
   defaultPermission: "ask" | "edit" | "full";
@@ -47,11 +49,30 @@ export interface AppSettings {
   otherProviderUrl: string;
   routerFastModel: string;
   routerStrongModel: string;
+  hubMemoryLimitGb: number;
+  hubUnloadIdleMinutes: number;
   browserEnabled: boolean;
   browserChoice: "builtin" | "chrome";
   browserHomePage: string;
   browserApproval: "ask" | "always";
   shortcuts: Record<string, string>;
+  /** Name used in the Home greeting ("Good afternoon, David."). */
+  profileName: string;
+  /** Simplified Home rail (Home/Tasks/Library/Marketplace/More +
+   * Agents) instead of the full section nav. */
+  railSimple: boolean;
+  /** Selected Home agent handle; "" = Botz, the built-in assistant. */
+  homeAgentHandle: string;
+  /** Execution environment: "auto" | "local" | "cloud" | "ssh:<id>". */
+  homeExecutionEnv: string;
+  /** Ask-box model: "auto" | "hub:<alias>" | "ollama:<name>". */
+  homeModel: string;
+  /** Dismissed new-models news item ids. */
+  homeDismissedNews: string[];
+  /** "Meet new friends" card dismissed in the rail. */
+  homeSuggestedDismissed: boolean;
+  /** Cloud sandbox (own VPS) base URL; "" = not set up. */
+  cloudSandboxUrl: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -71,6 +92,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   reduceMotion: false,
   language: "en",
   launchAtLogin: false,
+  autoUpdateCheck: true,
+  releaseChannel: "latest",
   linkPreviews: true,
   lastUsedFolder: "",
   defaultPermission: "ask",
@@ -93,6 +116,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   otherProviderUrl: "",
   routerFastModel: "",
   routerStrongModel: "",
+  hubMemoryLimitGb: 0,
+  hubUnloadIdleMinutes: 30,
   browserEnabled: true,
   browserChoice: "builtin",
   browserHomePage: "",
@@ -108,6 +133,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
     previousTab: "Ctrl+Shift+Tab",
     searchSessions: "Ctrl+K",
   },
+  profileName: "",
+  railSimple: true,
+  homeAgentHandle: "",
+  homeExecutionEnv: "auto",
+  homeModel: "auto",
+  homeDismissedNews: [],
+  homeSuggestedDismissed: false,
+  cloudSandboxUrl: "",
 };
 
 export const THEMES = ["Default", "Paper", "Slate", "Grove", "Dusk", "Solarized", "Midnight"];

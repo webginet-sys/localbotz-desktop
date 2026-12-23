@@ -1,0 +1,1 @@
+{"description":"Lets `node --test cli/test/` resolve this folder to the test suite on Node versions that load a directory argument as a module.","main":"./cli.test.mjs","name":"localbotz-cli-tests","private":true,"type":"module"}

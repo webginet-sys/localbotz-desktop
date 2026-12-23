@@ -10,6 +10,7 @@ import type {
   OllamaModel,
 } from "../../lib/sidecar";
 import { useSettings } from "../../lib/settings";
+import { HUB_ALIASES, getHubInfo, hub } from "../../lib/hub";
 
 interface Provider {
   id: string;
@@ -848,10 +849,65 @@ export default function Models() {
         </p>
       </Section>
 
-      <Section title="Cloud providers (optional)">
+      <Section title="Creator Hub — providers, aliases, failover">
+        <p className="text-sm text-gray-500">
+          Sessions can pick <strong>Hub Cheap / Fast / Quality</strong> in
+          the model picker. Each alias routes to providers you configure
+          in the Hub — local Magnitude/Ollama at $0, or official cloud
+          APIs (Gemini, Claude, OpenAI, OpenRouter) with automatic
+          failover, employee keys, budgets and cost tracking. Provider
+          keys are encrypted inside the Hub on this PC.
+        </p>
+        {HUB_ALIASES.map((a) => (
+          <Row
+            key={a.id}
+            label={`${a.label} (${a.id})`}
+            hint={a.hint}
+            control={<span className="text-xs text-gray-500">in model picker</span>}
+          />
+        ))}
+        <Row
+          label="Magnitude (free local models)"
+          hint="Runs open models across your GPU/RAM/SSD — no API key, $0 tokens. Default http://127.0.0.1:10100/inference/v1"
+          control={
+            <button
+              className="btn-ghost"
+              onClick={async () => {
+                try {
+                  await hub.addMagnitude();
+                  window.alert("Magnitude added to Creator Hub. Route hub-cheap to it in the Hub dashboard → Load Balancer.");
+                } catch (e) {
+                  window.alert((e as Error).message);
+                }
+              }}
+            >
+              Add to Hub
+            </button>
+          }
+        />
+        <Row
+          label="Hub dashboard"
+          hint="Providers, routes, employee keys, jobs, usage, Hub Doctor"
+          control={
+            <button
+              className="btn-ghost"
+              onClick={async () => {
+                const info = await getHubInfo();
+                window.open(info.url, "_blank", "noopener");
+              }}
+            >
+              Open dashboard
+            </button>
+          }
+        />
+      </Section>
+
+      <Section title="Cloud provider keys (saved in keychain)">
         <p className="text-sm text-gray-500">
           Keys are stored in the OS keychain, never in the database or logs.
           A saved key is never shown back — paste it again to test it.
+          For chat, add the same official key inside Creator Hub above —
+          that is where load balancing and failover happen.
         </p>
         {PROVIDERS.map((p) => {
           const entry = keys[p.id] ?? { value: "", state: "not-connected" as KeyState, note: "Not connected" };

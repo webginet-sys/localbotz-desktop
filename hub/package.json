@@ -1,0 +1,16 @@
+{
+  "description": "Creator Hub \u2014 official-API-only local AI hub for coding, office and video teams. Employees/agents use hub keys; real provider keys stay encrypted on the hub machine.",
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "UNLICENSED",
+  "main": "server.js",
+  "name": "creator-hub",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node test/run-tests.js",
+    "mcp": "node mcp-server.js"
+  },
+  "version": "0.4.0"
+}

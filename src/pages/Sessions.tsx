@@ -13,6 +13,7 @@ import type {
 import { parseToolMessage } from "../lib/sidecar";
 import { useSettings } from "../lib/settings";
 import { playNotificationSound } from "../lib/notifications";
+import { detectAddFromLink, openAddFromLink } from "../lib/addFromLink";
 import type { StarterCard } from "../lib/types";
 
 const FALLBACK_STARTERS: StarterCard[] = [
@@ -354,12 +355,6 @@ export default function Sessions({
   const send = async () => {
     const text = prompt.trim();
     if (!text || streaming || readOnly) return;
-    if (model.startsWith("cloud:")) {
-      setStreamError(
-        "Cloud chat is not part of this milestone yet — pick a local Ollama or AirLLM model to run the agent.",
-      );
-      return;
-    }
     setPrompt("");
     setStreamError("");
     setNotice("");
@@ -586,6 +581,16 @@ export default function Sessions({
         disabled={readOnly || streaming}
         aria-label="Prompt"
       />
+      {detectAddFromLink(prompt) && (
+        <p className="mt-3 rounded-md bg-teal-50 px-3 py-2 text-sm text-teal-900 dark:bg-teal-950 dark:text-teal-100">
+          🔗 Looks like you want to add a skill or tool from that
+          link.{" "}
+          <button className="font-semibold underline"
+            onClick={() => openAddFromLink(detectAddFromLink(prompt)!)}>
+            Open the Add-from-link wizard →
+          </button>
+        </p>
+      )}
       <div className="mt-3 flex items-center justify-between">
         <span className="text-xs text-gray-500">
           {readOnly
@@ -600,16 +605,16 @@ export default function Sessions({
           <button
             className="btn-primary"
             onClick={() => void send()}
-            disabled={readOnly || !prompt.trim() || model.startsWith("cloud:")}
+            disabled={readOnly || !prompt.trim()}
           >
             Send
           </button>
         )}
       </div>
-      {model.startsWith("cloud:") && (
-        <p className="mt-2 text-sm text-amber-700">
-          Cloud chat is not part of this milestone yet — pick a local Ollama
-          or AirLLM model to run the agent.
+      {(model.startsWith("hub:") || model.startsWith("cloud:")) && (
+        <p className="mt-2 text-xs text-gray-500">
+          Routed through Creator Hub — load balancing and failover apply.
+          Manage providers and routes on the Hub page.
         </p>
       )}
       {streamError && (
