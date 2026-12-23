@@ -31,6 +31,9 @@ export interface CatalogAgent {
   version?: string;
   installed?: boolean;
   system_prompt?: string;
+  planner?: boolean;
+  planner_templates?: { name: string; kind: string;
+    view?: string }[];
 }
 
 export interface CatalogCategory {

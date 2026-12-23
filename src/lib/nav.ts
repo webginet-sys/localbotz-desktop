@@ -39,6 +39,7 @@ export type ViewId =
   | "superagents"
   | "marketplace"
   | "agentscatalog"
+  | "planner"
   | "workspaces"
   | "quotations"
   | "invoices"
@@ -119,6 +120,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { id: "fleet", label: "Fleet / Agent IDE", icon: "🚀" },
       { id: "superagents", label: "Super-Agents", icon: "🦸" },
       { id: "agentscatalog", label: "Agents", icon: "🧑‍🚀" },
+      { id: "planner", label: "Planner", icon: "📒" },
       { id: "marketplace", label: "Marketplace", icon: "🛍️" },
       { id: "workspaces", label: "Workspaces", icon: "🗂️" },
       { id: "quotations", label: "Quotations", icon: "🧾" },

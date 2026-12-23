@@ -376,11 +376,11 @@ Your prompts, files and outputs stay on your computer.
   and topics; create/rename/delete, switch instantly, invite members
   with owner/admin/member/viewer roles (shareable invite code), move
   content between workspaces, usage tracked per workspace.
-- 🧰 **Built-in Tools** — 16 tools every agent can use: Memory,
+- 🧰 **Built-in Tools** — 17 tools every agent can use: Memory,
   Web browsing, Skill store, Documents, Credentials, Works, Image
   generation, Video generation, Agent management, Cards,
-  Calculator, Message, Goal, Task tools, Canvas and the LocalBotz
-  Agent. Per agent: enable/disable, ask/allow/deny permission,
+  Calculator, Message, Goal, Task tools, Canvas, Planner and the
+  LocalBotz Agent. Per agent: enable/disable, ask/allow/deny permission,
   test button and usage counts, with an approval queue for
   mutating actions. Sending messages and credential fills always
   ask; secret values are never shown to agents. Callable over MCP
@@ -550,6 +550,21 @@ generated ephemerally per run — see
 python3 -m pip install -r requirements-dev.txt
 python3 -m pytest sidecar/tests -q
 ```
+
+## 📒 Planner
+
+Pages, blocks and databases in one offline notebook: sidebar tree,
+favorites/recent, Ctrl+P search, trash (30 days), version history,
+templates, slash-menu block editor with comments, backlinks and a
+table of contents. Databases where every row is a page, with Table,
+Board (drag by status), List, Gallery, Calendar, Timeline, Chart,
+Form and Feed views; text/number/select/multi/status/date/checkbox/
+url/email/phone/person/formula/relation/rollup/button properties,
+filters, sorts, grouping and totals. Starter pages: Content plan,
+Clients and This week. Import Markdown, HTML, CSV/TSV, Word, Notion
+and Obsidian zips; export Markdown/HTML/PDF/CSV, a backup, or a
+one-file portable notebook (`localbotz-planner.html`). Ctrl+J AI chat
+proposes changes and asks Allow/Deny before applying anything.
 
 ## License
 

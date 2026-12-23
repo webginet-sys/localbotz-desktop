@@ -200,6 +200,7 @@ class Sidecar:
         self._workspaces_store = None
         self._builtin_tools_store = None
         self._agents_catalog_store = None
+        self._planner_store = None
         # Vault passphrase from a successful unlock, kept in memory
         # only so an encrypted backup can be made with the same
         # passphrase the UI promises ("you need your passphrase to
@@ -625,6 +626,12 @@ class Sidecar:
 
             self._agents_catalog_store = make_agents_catalog(self)
         return self._agents_catalog_store
+
+    def planner_store(self):
+        if self._planner_store is None:
+            from planner import PlannerStore
+            self._planner_store = PlannerStore(self.data_dir, sidecar=self)
+        return self._planner_store
 
     def labels_store(self):
         if self._labels_store is None:
@@ -5238,7 +5245,7 @@ def _employees_routes(sidecar, method, path, query, body):
 _WIRED_PREFIXES = (
     "/office/", "/library/drawings", "/library/docs/",
     "/integrations/", "/feed", "/ideas", "/vault/", "/permissions",
-    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/", "/track/", "/fleet/", "/superagents/", "/marketplace/", "/profile", "/service-models", "/labels/", "/workspaces/", "/builtin-tools/", "/skill-import/", "/agents-catalog",
+    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/", "/track/", "/fleet/", "/superagents/", "/marketplace/", "/profile", "/service-models", "/labels/", "/workspaces/", "/builtin-tools/", "/skill-import/", "/agents-catalog", "/planner/",
 )
 
 
@@ -5341,6 +5348,9 @@ def _wired_dispatch(sidecar, method, path, query, body):
             result = agents_catalog_routes(
                 sidecar.agents_catalog_store(), method, path,
                 query, body)
+        elif path.startswith("/planner/"):
+            from planner import planner_routes
+            result = planner_routes(sidecar.planner_store(), method, path, query, body)
         elif path.startswith("/workspaces/"):
             from workspaces import workspaces_routes
 
@@ -5381,7 +5391,7 @@ def _wired_dispatch(sidecar, method, path, query, body):
         if name in ("OfficeError", "IntegrationError", "PluginsError",
                     "FeedIdeasError", "OutreachError", "MarketingError",
                     "EmployeesError", "LightpandaError", "TrackError", "MarketplaceError", "SuperAgentsError", "ProfileError", "LabelsError", "WorkspacesError", "BuiltinToolsError", "SkillImportError",
-                    "GuidelinesError"):
+                    "GuidelinesError", "PlannerError"):
             return _not_found_status(str(exc)), {"error": str(exc)}
         if isinstance(exc, (ValueError, TypeError)):
             return 400, {"error": str(exc)}

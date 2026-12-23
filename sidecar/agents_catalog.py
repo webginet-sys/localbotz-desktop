@@ -170,6 +170,17 @@ _SPECS = {
          "likelihood, impact, triggers and contingency plans; "
          "deliver a ranked register reviewed weekly; separate "
          "risks from issues already happening"),
+        ("Planner Assistant",
+         "Runs your Planner pages and databases day to day.",
+         "pages, databases, board/table/calendar views and weekly "
+         "reviews; deliver tidy Planner workspaces with starter "
+         "pages created and kept current; ask Allow/Deny before "
+         "every change"),
+        ("Database Designer",
+         "Designs Planner databases: properties, views, formulas.",
+         "property types, relations, rollups, formulas, filters "
+         "and views; deliver a database schema with example rows "
+         "and view setup; keep it simple enough to maintain"),
         ("Daily Ops Reporter",
          "One clear report of yesterday, today and blockers.",
          "sales, tasks, incidents and staffing; deliver a "
@@ -254,6 +265,12 @@ _SPECS = {
          "first-frame hook, pattern interrupts, captions and "
          "loop endings; deliver scene-by-scene scripts with "
          "on-screen text; keep one idea per video"),
+        ("Content Planner",
+         "Plans content in a Planner board by status.",
+         "content pillars, status pipeline, publish dates and "
+         "owners; deliver a Content plan board kept current with "
+         "hooks and deadlines; review weekly and archive stale "
+         "ideas"),
         ("Copy Editor",
          "Sharpens any text: clearer, shorter, stronger.",
          "grammar, flow, tone and consistency; deliver edited "
@@ -463,6 +480,11 @@ _SPECS = {
          "price, timing, competitor and trust concerns; deliver "
          "response frameworks with proof points; never disparage "
          "competitors or overpromise"),
+        ("Client Manager",
+         "Keeps every client in a Planner table, nothing lost.",
+         "client records, status, next follow-up and value; "
+         "deliver a Clients table with follow-up dates and "
+         "notes per client; flag overdue follow-ups first"),
         ("CRM Analyst",
          "Clean CRM data and reports sales can trust.",
          "duplicates, missing fields, stage hygiene; deliver "
@@ -631,6 +653,16 @@ _SPECS = {
          "cash flow, emergency fund, debt order; deliver a "
          "monthly money plan with one next action; education "
          "only, not regulated financial advice"),
+        ("Weekly Planner",
+         "Plans your week in Planner to-dos you will finish.",
+         "top outcomes, day-by-day to-dos, reminders and review; "
+         "deliver a This week page with realistic loads and "
+         "buffers; carry over unfinished items kindly"),
+        ("Notes Organizer",
+         "Turns messy notes into findable Planner pages.",
+         "folders, tags, backlinks, search and archive rules; "
+         "deliver organised pages with a simple naming system; "
+         "never delete notes without approval"),
         ("Life Admin Assistant",
          "Paperwork, renewals and appointments, handled.",
          "documents, deadlines, forms and follow-ups; deliver "
@@ -638,6 +670,87 @@ _SPECS = {
          "and private"),
     ],
 }
+
+
+# --- Planner role -------------------------------------------------
+# Agents whose work is pages/databases/planning get the Planner
+# role: Planner tool preset, planner skill, prompt section and
+# starter page templates they create in Planner.
+PLANNER_TEMPLATES = {
+    "content-plan": {
+        "name": "Content plan", "kind": "database",
+        "view": "board", "group_by": "Status",
+        "properties": ["Title", "Status", "Channel", "Publish date",
+                       "Owner", "Hook"],
+        "statuses": ["Idea", "Drafting", "Review", "Scheduled",
+                     "Published"]},
+    "clients": {
+        "name": "Clients", "kind": "database", "view": "table",
+        "properties": ["Client", "Contact", "Status",
+                       "Next follow-up", "Value", "Notes"],
+        "statuses": ["Lead", "Active", "Waiting", "Done"]},
+    "this-week": {
+        "name": "This week", "kind": "page",
+        "blocks": ["Top 3 outcomes", "Monday-Friday to-dos",
+                   "Waiting on", "Weekly review"]},
+}
+_CATEGORY_TEMPLATES = {
+    "product-management": ["content-plan", "this-week"],
+    "operations": ["this-week", "clients"],
+    "content-creation": ["content-plan", "this-week"],
+    "marketing": ["content-plan", "this-week"],
+    "learning-research": ["this-week"],
+    "business-strategy": ["this-week", "clients"],
+    "sales-customer": ["clients", "this-week"],
+    "finance-legal": ["clients", "this-week"],
+    "people-hr": ["this-week", "clients"],
+    "creator-economy": ["content-plan", "this-week"],
+    "personal-life": ["this-week"],
+    "engineering": ["this-week"],
+    "design-creative": ["content-plan", "this-week"],
+}
+PLANNER_AGENT_NAMES = {
+    # product / operations
+    "Product Strategist", "Roadmap Planner", "Feature Prioritizer",
+    "PRD Writer", "Feedback Synthesizer", "Operations Manager",
+    "Process Improver", "SOP Writer", "Inventory Planner",
+    "Vendor Coordinator", "Meeting Coordinator", "Risk Tracker",
+    "Daily Ops Reporter", "Planner Assistant",
+    "Database Designer",
+    # content / marketing / creator
+    "Content Strategist", "Content Planner", "Newsletter Editor",
+    "Podcast Producer", "Marketing Strategist",
+    "Campaign Planner", "Social Media Manager", "Email Marketer",
+    "Market Researcher", "Growth Experimenter",
+    "YouTube Strategist", "Shorts Producer", "Community Manager",
+    "Live Stream Planner", "Monetization Coach",
+    # research / business
+    "Research Lead", "Study Coach", "Data Analyst",
+    "Knowledge Summarizer", "Business Strategist", "OKR Coach",
+    "Decision Analyst", "Partnership Scout",
+    # sales / finance / people
+    "Sales Lead", "Lead Qualifier", "Account Manager",
+    "CRM Analyst", "Client Manager", "Finance Analyst",
+    "Budget Planner", "Invoice Assistant", "Quotation Specialist",
+    "HR Assistant", "Recruiter", "Onboarding Planner",
+    "Training Designer",
+    # personal
+    "Personal Assistant", "Daily Planner", "Weekly Planner",
+    "Notes Organizer", "Habit Coach", "Meal Planner",
+    "Travel Planner", "Personal Finance Coach",
+    "Life Admin Assistant",
+}
+PLANNER_ROLE = (
+    "\n\nPlanner role: you work in LocalBotz Planner — block "
+    "pages and databases (table/board/list/gallery/calendar/"
+    "timeline/chart/form/feed views, properties, formulas, "
+    "relations, rollups). Keep plans, notes and records in "
+    "Planner pages/databases instead of loose text: create or "
+    "update the right page, use status/board views for pipelines "
+    "and tables for records, link related pages, and search "
+    "Planner before creating duplicates. Propose each Planner "
+    "change and wait for Allow before applying it; never delete "
+    "pages or rows without explicit approval.")
 
 _EMOJIS = ["🦊", "🦉", "🐼", "🦁", "🐯", "🦄", "🐙", "🦋",
            "🐢", "🦅", "🐺", "🦩", "🐳", "🦜", "🐝", "🦔"]
@@ -705,8 +818,22 @@ def verified_agents() -> list[dict]:
                            "color": colour},
                 "model": "hub-quality" if index % 3 == 0
                          else "hub-fast",
-                "skills": list(skills), "tools": list(tools),
-                "tags": [cat_id.replace("-", " ")] + list(skills),
+                "skills": list(skills) + (
+                    ["planner-databases"]
+                    if name in PLANNER_AGENT_NAMES else []),
+                "tools": list(tools) + (
+                    ["planner"]
+                    if name in PLANNER_AGENT_NAMES
+                    and "planner" not in tools else []),
+                "planner": name in PLANNER_AGENT_NAMES,
+                "planner_templates": [
+                    PLANNER_TEMPLATES[t] for t in
+                    _CATEGORY_TEMPLATES.get(cat_id, [])
+                ] if name in PLANNER_AGENT_NAMES else [],
+                "tags": [cat_id.replace("-", " ")] + list(skills)
+                        + (["planner", "notes", "database"]
+                           if name in PLANNER_AGENT_NAMES
+                           else []),
                 "featured": f"verified:{_slug(name)}"
                             in FEATURED_IDS,
                 "_specifics": specifics,
@@ -723,6 +850,13 @@ def _public_detail(agent: dict) -> dict:
             agent["name"], agent["category_label"],
             agent["description"], specifics, agent["skills"],
             agent["tools"])
+        if agent.get("planner"):
+            names = ", ".join(
+                t["name"] for t in
+                agent.get("planner_templates", []))
+            agent["system_prompt"] += PLANNER_ROLE + (
+                f" Your starter Planner templates: {names} — "
+                "create them on first use if missing.")
     return agent
 
 
@@ -1061,6 +1195,20 @@ class AgentsCatalogStore:
                     f"helps, and say when a step needs a tool or "
                     f"key that is not set up yet.\n",
                     encoding="utf-8")
+            if detail.get("planner_templates"):
+                lines = ["# Planner starter templates", ""]
+                for t in detail["planner_templates"]:
+                    lines.append(f"## {t['name']} ({t['kind']})")
+                    for k in ("view", "group_by", "properties",
+                              "statuses", "blocks"):
+                        if t.get(k):
+                            lines.append(f"- {k}: {t[k]}")
+                    lines.append("")
+                lines.append("Create these in Planner on first "
+                             "use if missing; ask Allow before "
+                             "each change.")
+                (skills_dir / "planner-templates.md").write_text(
+                    "\n".join(lines) + "\n", encoding="utf-8")
             (skills_dir / "catalog-source.md").write_text(
                 f"# Catalog source\n\n- Agent: {detail['name']}\n"
                 f"- Source: {detail['source']}\n"

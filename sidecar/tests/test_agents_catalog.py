@@ -202,3 +202,35 @@ class AgentsCatalogTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PlannerRoleTests(unittest.TestCase):
+    def test_planner_agents_and_new_roles(self):
+        from agents_catalog import PLANNER_AGENT_NAMES, verified_agents
+        agents = verified_agents()
+        planner = [a for a in agents if a["planner"]]
+        self.assertEqual(len(planner), len(PLANNER_AGENT_NAMES))
+        self.assertGreaterEqual(len(planner), 50)
+        names = {a["name"] for a in agents}
+        for new in ("Planner Assistant", "Content Planner",
+                    "Client Manager", "Weekly Planner",
+                    "Database Designer", "Notes Organizer"):
+            self.assertIn(new, names)
+        for a in planner:
+            self.assertIn("planner", a["tools"])
+            self.assertIn("planner-databases", a["skills"])
+            self.assertTrue(a["planner_templates"])
+
+    def test_planner_search_and_detail(self):
+        import tempfile
+        from agents_catalog import AgentsCatalogStore
+        with tempfile.TemporaryDirectory() as d:
+            store = AgentsCatalogStore(d)
+            found = store.catalog(query="planner")
+            self.assertGreaterEqual(len(found["agents"]), 6)
+            detail = store.detail(
+                "verified:content-planner")["agent"]
+            self.assertIn("Planner role", detail["system_prompt"])
+            self.assertEqual(
+                detail["planner_templates"][0]["name"],
+                "Content plan")

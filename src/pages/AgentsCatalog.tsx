@@ -285,6 +285,17 @@ export default function AgentsCatalog(
                   {tool}
                 </span>))}
             </p>
+            {preview.planner && (
+              <>
+                <h3 className="mt-4 font-semibold">
+                  🗂️ Planner role</h3>
+                <p className="mt-1 text-sm opacity-80">
+                  Works in Planner pages and databases. Starter
+                  templates: {(preview.planner_templates ?? [])
+                    .map((t) => t.name).join(", ") || "—"}.
+                </p>
+              </>
+            )}
             <h3 className="mt-4 font-semibold">System prompt</h3>
             <pre className="mt-1 whitespace-pre-wrap rounded-lg
               bg-black/5 p-3 text-xs leading-relaxed
