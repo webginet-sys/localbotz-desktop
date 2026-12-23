@@ -45,7 +45,11 @@ APP_PORT = 1422
 SIDECAR = f"http://127.0.0.1:{SIDECAR_PORT}"
 APP = f"http://127.0.0.1:{APP_PORT}/"
 TOKEN = "test-m4-sidecar-token"
-KEY = "/home/hatch/workspace/.scratch/lb-test-signing-key.pem"
+sys.path.insert(0, os.path.join(ROOT, "sidecar", "tests"))
+from signing_key_fixture import private_key, public_key_b64  # noqa: E402
+# ^ ephemeral TEST-ONLY keypair (sidecar/tests/signing_key_fixture.py);
+# set LOCALBOTZ_TEST_SIGNING_KEY_FILE to a live test gateway's PEM
+# when this script must verify against that gateway instead.
 
 # Mutable mock state, set by the test before each send.
 MOCK = {
@@ -156,9 +160,7 @@ def wait_http(url, timeout=30):
 
 def mint_token(device_hash):
     import jwt
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
-
-    key = load_pem_private_key(open(KEY, "rb").read(), None)
+    key = private_key()
     now = int(time.time())
     claims = {
         "sub": "ws_m4test", "license_id": "lic_m4test", "plan": "pro",
@@ -226,7 +228,7 @@ async def main():
             "VITE_SIDECAR_TOKEN": TOKEN,
             # TEST license key: the app now defaults to the production key,
             # so tests must build with the test key to mint their own tokens.
-            "VITE_LICENSE_PUBLIC_KEY_B64": "MCowBQYDK2VwAyEAoFdarmmnDpRvZcd41vYvKHFBPOohvO+OVVRuk0ZfaYE=",
+            "VITE_LICENSE_PUBLIC_KEY_B64": public_key_b64(),
         }
         subprocess.run(["npm", "run", "build"], cwd=ROOT, env={**os.environ, **build_env},
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

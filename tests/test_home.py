@@ -41,8 +41,12 @@ APP_PORT = 1424
 SIDECAR = f"http://127.0.0.1:{SIDECAR_PORT}"
 APP = f"http://127.0.0.1:{APP_PORT}/"
 TOKEN = "test-home-sidecar-token"
-KEY = "/home/hatch/workspace/.scratch/lb-test-signing-key.pem"
-TEST_PUBLIC_KEY_B64 = "MCowBQYDK2VwAyEAoFdarmmnDpRvZcd41vYvKHFBPOohvO+OVVRuk0ZfaYE="
+sys.path.insert(0, os.path.join(ROOT, "sidecar", "tests"))
+from signing_key_fixture import private_key, public_key_b64  # noqa: E402
+# ^ ephemeral TEST-ONLY keypair (sidecar/tests/signing_key_fixture.py);
+# set LOCALBOTZ_TEST_SIGNING_KEY_FILE to a live test gateway's PEM
+# when this script must verify against that gateway instead.
+TEST_PUBLIC_KEY_B64 = public_key_b64()
 
 
 def req(method, url, body=None, headers=None):
@@ -74,9 +78,7 @@ def wait_http(url, timeout=30):
 
 def mint_token(device_hash):
     import jwt
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
-
-    key = load_pem_private_key(open(KEY, "rb").read(), None)
+    key = private_key()
     now = int(time.time())
     claims = {
         "sub": "ws-hometest", "license_id": "lic-hometest", "plan": "pro",

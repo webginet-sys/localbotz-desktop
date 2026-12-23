@@ -42,7 +42,11 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOKEN = "test-m7-kbd-token"
-KEY = "/home/hatch/workspace/.scratch/lb-test-signing-key.pem"
+sys.path.insert(0, os.path.join(ROOT, "sidecar", "tests"))
+from signing_key_fixture import private_key, public_key_b64  # noqa: E402
+# ^ ephemeral TEST-ONLY keypair (sidecar/tests/signing_key_fixture.py);
+# set LOCALBOTZ_TEST_SIGNING_KEY_FILE to a live test gateway's PEM
+# when this script must verify against that gateway instead.
 
 
 def free_port():
@@ -102,9 +106,7 @@ def build_frontend(build_env):
 
 def mint_token(device_hash):
     import jwt
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
-
-    key = load_pem_private_key(open(KEY, "rb").read(), None)
+    key = private_key()
     now = int(time.time())
     claims = {
         "sub": "ws_m7test", "license_id": "lic_m7test", "plan": "pro",
@@ -177,7 +179,7 @@ async def main():
         build_env = {
             "VITE_SIDECAR_URL": SIDECAR,
             "VITE_SIDECAR_TOKEN": TOKEN,
-            "VITE_LICENSE_PUBLIC_KEY_B64": "MCowBQYDK2VwAyEAoFdarmmnDpRvZcd41vYvKHFBPOohvO+OVVRuk0ZfaYE=",
+            "VITE_LICENSE_PUBLIC_KEY_B64": public_key_b64(),
         }
         build_frontend(build_env)
         # Serve a COPY of dist: other workers rebuild dist/ concurrently,

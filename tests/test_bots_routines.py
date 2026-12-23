@@ -59,7 +59,11 @@ APP_PORT = 1422
 SIDECAR = f"http://127.0.0.1:{SIDECAR_PORT}"
 APP = f"http://127.0.0.1:{APP_PORT}/"
 TOKEN = "test-m5-sidecar-token"
-KEY = "/home/hatch/workspace/.scratch/lb-test-signing-key.pem"
+sys.path.insert(0, os.path.join(ROOT, "sidecar", "tests"))
+from signing_key_fixture import private_key, public_key_b64  # noqa: E402
+# ^ ephemeral TEST-ONLY keypair (sidecar/tests/signing_key_fixture.py);
+# set LOCALBOTZ_TEST_SIGNING_KEY_FILE to a live test gateway's PEM
+# when this script must verify against that gateway instead.
 TEST_GATEWAY = "http://127.0.0.1:18099"
 
 MOCK_REPLY = "Routine reply from the mock model."
@@ -163,9 +167,7 @@ def wait_http(url, timeout=30):
 
 def mint_free_token(device_hash):
     import jwt
-    from cryptography.hazmat.primitives.serialization import load_pem_private_key
-
-    key = load_pem_private_key(open(KEY, "rb").read(), None)
+    key = private_key()
     now = int(time.time())
     claims = {
         "sub": "ws_m5test", "license_id": "lic_m5test", "plan": "free",
@@ -227,7 +229,7 @@ async def main():
              "--data-dir", tmpdir, "--vps-url", TEST_GATEWAY],
             env={"LOCALBOTZ_SIDECAR_TOKEN": TOKEN,
                  "LOCALBOTZ_LICENSE_PUBLIC_KEY":
-                     "MCowBQYDK2VwAyEAoFdarmmnDpRvZcd41vYvKHFBPOohvO+OVVRuk0ZfaYE="})
+                     public_key_b64()})
         assert wait_http(SIDECAR + "/health"), "sidecar did not come up"
 
         sidecar("PUT", "/settings", {
@@ -243,7 +245,7 @@ async def main():
             "VITE_SIDECAR_URL": SIDECAR,
             "VITE_SIDECAR_TOKEN": TOKEN,
             "VITE_LICENSE_PUBLIC_KEY_B64":
-                "MCowBQYDK2VwAyEAoFdarmmnDpRvZcd41vYvKHFBPOohvO+OVVRuk0ZfaYE=",
+                public_key_b64(),
         }
         subprocess.run(["npm", "run", "build"], cwd=ROOT, env={**os.environ, **build_env},
                        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
