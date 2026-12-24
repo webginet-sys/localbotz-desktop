@@ -5,7 +5,7 @@ import {
 } from "../lib/builtinTools";
 import RichCard from "../components/RichCard";
 
-/** Built-in Tools — the 17 tools every LocalBotz agent can use,
+/** Built-in Tools — the 19 tools every LocalBotz agent can use,
  * with per-agent enable/disable, ask/allow/deny permission, a
  * test button, usage counts and the approval queue.
  * Original Webginet Team implementation. */

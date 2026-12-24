@@ -201,6 +201,8 @@ class Sidecar:
         self._builtin_tools_store = None
         self._agents_catalog_store = None
         self._planner_store = None
+        self._design_intelligence_store = None
+        self._multi_agent_rag_store = None
         # Vault passphrase from a successful unlock, kept in memory
         # only so an encrypted backup can be made with the same
         # passphrase the UI promises ("you need your passphrase to
@@ -633,6 +635,20 @@ class Sidecar:
             self._planner_store = PlannerStore(self.data_dir, sidecar=self)
         return self._planner_store
 
+    def design_intelligence_store(self):
+        if self._design_intelligence_store is None:
+            from design_intelligence import DesignStore
+            self._design_intelligence_store = DesignStore(
+                self.data_dir, sidecar=self)
+        return self._design_intelligence_store
+
+    def multi_agent_rag_store(self):
+        if self._multi_agent_rag_store is None:
+            from multi_agent_rag import MultiAgentRagStore
+            self._multi_agent_rag_store = MultiAgentRagStore(
+                self.data_dir, sidecar=self)
+        return self._multi_agent_rag_store
+
     def labels_store(self):
         if self._labels_store is None:
             from labels import LabelsStore
@@ -698,6 +714,9 @@ class Sidecar:
         self._workspaces_store = None
         self._builtin_tools_store = None
         self._agents_catalog_store = None
+        self._planner_store = None
+        self._design_intelligence_store = None
+        self._multi_agent_rag_store = None
         self._file_library = None
         self._vault_passphrase = None
 
@@ -4556,8 +4575,10 @@ def _coding_routes(sidecar, method, path, query, body):
             task=_s(body.get("task")),
             context_paths=body.get("context_paths") or [])}
     if path == "/coding/task" and method == "POST":
-        turn = store.run_task(project, _s(body.get("task")),
-                              model=_s(body.get("model")) or "hub-fast")
+        turn = store.run_task(
+            project, _s(body.get("task")),
+            model=_s(body.get("model")) or "hub-fast",
+            design_brief=_s(body.get("design_brief")))
         return 200, {"turn": _turn_out(turn)}
     if path in ("/coding/turn/accept", "/coding/turn/reject") \
             and method == "POST":
@@ -4629,7 +4650,8 @@ def _coding_routes(sidecar, method, path, query, body):
         app = store.generate_app(
             _s(body.get("name")), _s(body.get("description")),
             template=_s(body.get("template")) or "static",
-            model=_s(body.get("model")) or None)
+            model=_s(body.get("model")) or None,
+            design_brief=_s(body.get("design_brief")))
         return 200, {"app": _app_out(store, app)}
     if path == "/coding/app/list" and method == "GET":
         return 200, {"apps": [_app_out(store, app)
@@ -5245,7 +5267,7 @@ def _employees_routes(sidecar, method, path, query, body):
 _WIRED_PREFIXES = (
     "/office/", "/library/drawings", "/library/docs/",
     "/integrations/", "/feed", "/ideas", "/vault/", "/permissions",
-    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/", "/track/", "/fleet/", "/superagents/", "/marketplace/", "/profile", "/service-models", "/labels/", "/workspaces/", "/builtin-tools/", "/skill-import/", "/agents-catalog", "/planner/",
+    "/data-controls/", "/connectors-catalog/", "/browser/", "/coding/", "/plugins/", "/feedback/", "/outreach/", "/marketing/", "/employees/", "/v1/", "/track/", "/fleet/", "/superagents/", "/marketplace/", "/profile", "/service-models", "/labels/", "/workspaces/", "/builtin-tools/", "/skill-import/", "/agents-catalog", "/planner/", "/design-intelligence/", "/multi-agent-rag/",
 )
 
 
@@ -5351,6 +5373,16 @@ def _wired_dispatch(sidecar, method, path, query, body):
         elif path.startswith("/planner/"):
             from planner import planner_routes
             result = planner_routes(sidecar.planner_store(), method, path, query, body)
+        elif path.startswith("/design-intelligence/"):
+            from design_intelligence import design_routes
+            result = design_routes(
+                sidecar.design_intelligence_store(), method, path,
+                query, body)
+        elif path.startswith("/multi-agent-rag/"):
+            from multi_agent_rag import multi_agent_rag_routes
+            result = multi_agent_rag_routes(
+                sidecar.multi_agent_rag_store(), method, path,
+                query, body)
         elif path.startswith("/workspaces/"):
             from workspaces import workspaces_routes
 
@@ -5391,7 +5423,7 @@ def _wired_dispatch(sidecar, method, path, query, body):
         if name in ("OfficeError", "IntegrationError", "PluginsError",
                     "FeedIdeasError", "OutreachError", "MarketingError",
                     "EmployeesError", "LightpandaError", "TrackError", "MarketplaceError", "SuperAgentsError", "ProfileError", "LabelsError", "WorkspacesError", "BuiltinToolsError", "SkillImportError",
-                    "GuidelinesError", "PlannerError"):
+                    "GuidelinesError", "PlannerError", "DesignError", "MultiAgentRagError"):
             return _not_found_status(str(exc)), {"error": str(exc)}
         if isinstance(exc, (ValueError, TypeError)):
             return 400, {"error": str(exc)}

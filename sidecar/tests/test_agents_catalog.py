@@ -58,7 +58,7 @@ class AgentsCatalogTests(unittest.TestCase):
         for cat_id, *_ in CATEGORIES:
             count = sum(1 for a in agents
                         if a["category"] == cat_id)
-            self.assertTrue(7 <= count <= 11, (cat_id, count))
+            self.assertTrue(7 <= count <= 12, (cat_id, count))
         for agent in agents:
             self.assertTrue(agent["description"])
             self.assertTrue(agent["avatar"]["emoji"])

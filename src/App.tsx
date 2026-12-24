@@ -59,6 +59,8 @@ import SuperAgents from "./pages/SuperAgents";
 import Marketplace from "./pages/Marketplace";
 import AgentsCatalog from "./pages/AgentsCatalog";
 import Planner from "./pages/Planner";
+import DesignIntelligence from "./pages/DesignIntelligence";
+import MultiAgentRag from "./pages/MultiAgentRag";
 import BuiltinTools from "./pages/BuiltinTools";
 import Workspaces from "./pages/Workspaces";
 import { hub } from "./lib/hub";
@@ -574,6 +576,14 @@ export default function App() {
           )}
           {activeTab.view === "planner" && (
             <PagePad><Planner readOnly={readOnly} /></PagePad>
+          )}
+          {activeTab.view === "designintelligence" && (
+            <PagePad>
+              <DesignIntelligence readOnly={readOnly} />
+            </PagePad>
+          )}
+          {activeTab.view === "multiagentrag" && (
+            <PagePad><MultiAgentRag readOnly={readOnly} /></PagePad>
           )}
           {activeTab.view === "marketplace" && (
             <PagePad><Marketplace readOnly={readOnly} /></PagePad>

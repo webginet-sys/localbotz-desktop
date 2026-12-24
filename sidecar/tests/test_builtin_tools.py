@@ -16,7 +16,8 @@ EXPECTED = ["Memory", "Web browsing", "Skill store", "Documents",
             "Credentials", "Works", "Image generation",
             "Video generation", "Agent management", "Cards",
             "Calculator", "Message", "Goal", "Task tools",
-            "Canvas", "Planner", "LocalBotz Agent"]
+            "Canvas", "Planner", "Design Intelligence",
+            "Multi-Agent RAG", "LocalBotz Agent"]
 
 
 class BuiltinToolsTest(unittest.TestCase):
@@ -42,10 +43,10 @@ class BuiltinToolsTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_registry_has_17_tools_in_order(self):
+    def test_registry_has_19_tools_in_order(self):
         self.assertEqual([t["name"] for t in TOOLS], EXPECTED)
         listing = self.store.list_tools()
-        self.assertEqual(listing["count"], 17)
+        self.assertEqual(listing["count"], 19)
         for tool in listing["tools"]:
             self.assertTrue(tool["icon"])
             self.assertTrue(tool["description"])
@@ -164,7 +165,7 @@ class BuiltinToolsTest(unittest.TestCase):
         status, payload = builtin_tools_routes(
             self.store, "GET", "/builtin-tools/list", {}, None)
         self.assertEqual(status, 200)
-        self.assertEqual(payload["count"], 17)
+        self.assertEqual(payload["count"], 19)
         status, payload = builtin_tools_routes(
             self.store, "POST", "/builtin-tools/call", {},
             {"tool": "calculator", "action": "calculate",

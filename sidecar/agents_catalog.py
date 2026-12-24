@@ -360,6 +360,31 @@ _SPECS = {
          "hierarchy, alignment, contrast, consistency and "
          "accessibility; deliver prioritised fixes with reasons; "
          "start with what already works"),
+        ("Frontend Design Engineer",
+         "Builds professional, responsive frontend interfaces "
+         "from a design brief.",
+         "design memory patterns, tokens, component reuse and "
+         "responsive grids; deliver implemented screens with "
+         "states; measure contrast/spacing before calling it done"),
+        ("Design System Architect",
+         "Owns tokens, components and design rules across pages.",
+         "colour/type/spacing/radius/shadow tokens, light and "
+         "dark themes, component consistency; deliver token "
+         "changes with validation; never fork a component "
+         "without a reason"),
+        ("Design Intelligence Researcher",
+         "Studies reference websites and turns them into "
+         "reusable design patterns.",
+         "browser analysis, component detection, palette/type/"
+         "spacing extraction and comparison; deliver candidate "
+         "patterns with evidence; inspiration only, never copy "
+         "assets, text or branding"),
+        ("Visual QA Reviewer",
+         "Checks implemented pages against the design brief.",
+         "rubric scoring, hierarchy, spacing, responsiveness and "
+         "accessibility defects with severity; deliver a defect "
+         "list with fixes; never claim a screenshot check that "
+         "did not happen"),
     ],
     "learning-research": [
         ("Research Lead",
@@ -397,6 +422,22 @@ _SPECS = {
          "examples first, then rules, then practice; deliver "
          "step-by-step teaching with check questions; never "
          "just give homework answers without the why"),
+        ("Research Orchestrator",
+         "Plans multi-source research and merges the evidence.",
+         "question framing, cost-aware routing between a single "
+         "retriever and specialist agents, sub-task planning and "
+         "evidence merging; deliver grounded answers with "
+         "citations and say plainly when evidence is missing"),
+        ("Evidence Checker",
+         "Checks coverage, conflicts and citation quality.",
+         "evidence coverage against the plan, conflicting claims, "
+         "duplicate sources and citation validity; deliver a "
+         "short verdict with the weak points named"),
+        ("Source Specialist",
+         "Finds the right source for each part of a question.",
+         "memory, local files, Planner, design memory, supplied "
+         "web pages and configured cloud connectors; deliver "
+         "structured evidence items, never invented prose"),
         ("Knowledge Summarizer",
          "Long documents in, clear briefs out.",
          "key points, decisions, numbers and deadlines; deliver "
@@ -752,6 +793,71 @@ PLANNER_ROLE = (
     "change and wait for Allow before applying it; never delete "
     "pages or rows without explicit approval.")
 
+# --- Design Intelligence role ------------------------------------
+# Design/frontend/UX/marketing/creator/product agents get the
+# Design Intelligence tool + skill preset and a prompt section.
+DESIGN_AGENT_NAMES = {
+    "Creative Director", "UI Designer", "UX Researcher",
+    "Brand Designer", "Thumbnail Designer",
+    "Presentation Designer", "Illustration Director",
+    "Design Critic", "Frontend Design Engineer",
+    "Design System Architect", "Design Intelligence Researcher",
+    "Visual QA Reviewer",
+    "Senior Software Engineer", "Code Reviewer",
+    "QA Test Engineer", "API Designer", "Technical Writer",
+    "Product Strategist", "PRD Writer", "Feedback Synthesizer",
+    "Marketing Strategist", "Campaign Planner",
+    "Social Media Manager", "Ads Copywriter", "Brand Voice Coach",
+    "Market Researcher", "Growth Experimenter",
+    "Content Strategist", "SEO Writer", "Content Planner",
+    "YouTube Strategist", "Shorts Producer",
+    "Title and Thumbnail Coach", "Monetization Coach",
+    "Research Lead", "Data Analyst",
+}
+DESIGN_ROLE = (
+    "\n\nDesign Intelligence role: before designing or building "
+    "a frontend screen, search the LocalBotz design memory for "
+    "patterns that fit the module and style, analyze reference "
+    "websites only as inspiration (never copy assets, text, logos "
+    "or protected designs), and produce a design strategy/brief "
+    "before major code changes. Follow the design-system tokens, "
+    "check contrast/spacing/responsive behaviour with measurable "
+    "scores, design loading/empty/error states, and save what "
+    "worked or failed back to design memory. Major changes need "
+    "user approval; never auto-deploy.")
+
+# --- Multi-Agent RAG role ---------------------------------------
+# Research/knowledge/product agents get the Multi-Agent RAG tool +
+# skill preset and a prompt section.
+RAG_AGENT_NAMES = {
+    "Research Orchestrator", "Evidence Checker",
+    "Source Specialist", "Research Lead", "Fact Checker",
+    "Literature Reviewer", "Data Analyst", "Competitive Analyst",
+    "Knowledge Summarizer", "Study Coach",
+    "Product Strategist", "Product Analyst", "PRD Writer",
+    "Feedback Synthesizer", "Feature Prioritizer",
+    "Senior Software Engineer", "API Designer",
+    "Database Architect", "Technical Writer", "Code Reviewer",
+    "Business Strategist", "Business Plan Writer",
+    "Decision Analyst", "SWOT Analyst", "Pricing Strategist",
+    "Market Researcher", "Marketing Strategist",
+    "Content Strategist", "SEO Writer", "Blog Writer",
+    "Finance Analyst", "Contract Reviewer",
+    "Design Intelligence Researcher", "UX Researcher",
+    "CRM Analyst", "Channel Analyst",
+}
+RAG_ROLE = (
+    "\n\nMulti-Agent RAG role: answer research questions from "
+    "evidence, not memory alone. Use the cost gate: simple "
+    "single-source questions go to one retriever + reranker; "
+    "complex or multi-source questions split across specialist "
+    "agents over Agent Memory, local files, Planner, design "
+    "memory, web pages the user supplies and configured cloud "
+    "connectors. Merge and check the evidence, flag conflicts, "
+    "and cite every claim. Never invent sources or citations; "
+    "when a source is unavailable or evidence is missing, say so "
+    "plainly. Web and cloud runs need user approval.")
+
 _EMOJIS = ["🦊", "🦉", "🐼", "🦁", "🐯", "🦄", "🐙", "🦋",
            "🐢", "🦅", "🐺", "🦩", "🐳", "🦜", "🐝", "🦔"]
 FEATURED_IDS = ("verified:product-strategist",
@@ -818,14 +924,29 @@ def verified_agents() -> list[dict]:
                            "color": colour},
                 "model": "hub-quality" if index % 3 == 0
                          else "hub-fast",
-                "skills": list(skills) + (
-                    ["planner-databases"]
-                    if name in PLANNER_AGENT_NAMES else []),
-                "tools": list(tools) + (
-                    ["planner"]
-                    if name in PLANNER_AGENT_NAMES
-                    and "planner" not in tools else []),
+                "skills": list(skills)
+                    + (["planner-databases"]
+                       if name in PLANNER_AGENT_NAMES else [])
+                    + (["design-intelligence"]
+                       if name in DESIGN_AGENT_NAMES else [])
+                    + (["multi-agent-rag"]
+                       if name in RAG_AGENT_NAMES else []),
+                "tools": list(tools)
+                    + (["planner"]
+                       if name in PLANNER_AGENT_NAMES
+                       and "planner" not in tools else [])
+                    + (["design-intelligence"]
+                       if name in DESIGN_AGENT_NAMES
+                       and "design-intelligence" not in tools
+                       else [])
+                    + (["multi-agent-rag"]
+                       if name in RAG_AGENT_NAMES
+                       and "multi-agent-rag" not in tools
+                       else []),
                 "planner": name in PLANNER_AGENT_NAMES,
+                "design_intelligence":
+                    name in DESIGN_AGENT_NAMES,
+                "multi_agent_rag": name in RAG_AGENT_NAMES,
                 "planner_templates": [
                     PLANNER_TEMPLATES[t] for t in
                     _CATEGORY_TEMPLATES.get(cat_id, [])
@@ -833,7 +954,13 @@ def verified_agents() -> list[dict]:
                 "tags": [cat_id.replace("-", " ")] + list(skills)
                         + (["planner", "notes", "database"]
                            if name in PLANNER_AGENT_NAMES
-                           else []),
+                           else [])
+                        + (["design", "ui", "ux", "frontend"]
+                           if name in DESIGN_AGENT_NAMES
+                           else [])
+                        + (["rag", "research", "evidence",
+                            "citations"]
+                           if name in RAG_AGENT_NAMES else []),
                 "featured": f"verified:{_slug(name)}"
                             in FEATURED_IDS,
                 "_specifics": specifics,
@@ -857,6 +984,10 @@ def _public_detail(agent: dict) -> dict:
             agent["system_prompt"] += PLANNER_ROLE + (
                 f" Your starter Planner templates: {names} — "
                 "create them on first use if missing.")
+        if agent.get("design_intelligence"):
+            agent["system_prompt"] += DESIGN_ROLE
+        if agent.get("multi_agent_rag"):
+            agent["system_prompt"] += RAG_ROLE
     return agent
 
 

@@ -332,7 +332,7 @@ const TOOLS = [
   },
   {
     name: 'builtin_tools_list',
-    description: 'List the 16 LocalBotz built-in tools (Memory, Web browsing, Skill store, Documents, Credentials, Works, Image/Video generation, Agent management, Cards, Calculator, Message, Goal, Task tools, Canvas, LocalBotz Agent) with actions, per-agent enabled/permission state and usage counts.',
+    description: 'List the 19 LocalBotz built-in tools (Memory, Web browsing, Skill store, Documents, Credentials, Works, Image/Video generation, Agent management, Cards, Calculator, Message, Goal, Task tools, Canvas, Planner, Design Intelligence, Multi-Agent RAG, LocalBotz Agent) with actions, per-agent enabled/permission state and usage counts.',
     inputSchema: { type: 'object', properties: {
       agent: { type: 'string', description: 'Agent id/handle (default localbotz)' } } },
   },

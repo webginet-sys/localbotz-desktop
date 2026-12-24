@@ -1,9 +1,11 @@
 """Built-in Tools for LocalBotz agents.
 
-Seventeen built-in tools (Memory, Web browsing, Skill store,
+Nineteen built-in tools (Memory, Web browsing, Skill store,
 Documents, Credentials, Works, Image generation, Video generation,
 Agent management, Cards, Calculator, Message, Goal, Task tools,
-Canvas, Planner, LocalBotz Agent), each mapping onto an existing LocalBotz
+Canvas, Planner, Design Intelligence, Multi-Agent RAG,
+LocalBotz Agent), each
+mapping onto an existing LocalBotz
 module. Per agent each tool can be enabled/disabled with a
 permission of ask / allow / deny:
 
@@ -242,6 +244,71 @@ TOOLS = [
          _action("add_row", "Add a row to a Planner database",
                  mutating=True,
                  args={"database_id": "string", "title": "string"})]},
+    {"id": "design-intelligence", "name": "Design Intelligence",
+     "icon": "🎨",
+     "description": "Search the design memory, analyze a website "
+                    "or HTML for layout/palette/components/"
+                    "accessibility, build a design strategy and "
+                    "brief, evaluate an implementation with a "
+                    "measurable rubric, and save what worked. "
+                    "Writes ask for approval; agents cannot delete "
+                    "design patterns.",
+     "module": "Design Intelligence", "view": "designintelligence",
+     "default_permission": "ask",
+     "actions": [
+         _action("overview", "Design memory stats and tokens"),
+         _action("search", "Search design patterns",
+                 args={"query": "string",
+                       "module": "string (optional)"}),
+         _action("analyze", "Analyze a public URL or pasted HTML",
+                 mutating=True,
+                 args={"url": "string (optional)",
+                       "html": "string (optional)",
+                       "save_candidate": "bool (optional)"}),
+         _action("strategy", "Design strategy + coding brief",
+                 args={"request": "string",
+                       "module": "string (optional)",
+                       "style": "string (optional)"}),
+         _action("evaluate", "Score HTML against the rubric",
+                 mutating=True,
+                 args={"html": "string",
+                       "outcome": "successful|failed|approved|"
+                                  "rejected (optional)"}),
+         _action("save_learning", "Save a design pattern/learning",
+                 mutating=True,
+                 args={"title": "string", "guidance": "string",
+                       "module": "string (optional)",
+                       "status": "candidate|approved|rejected|"
+                                 "failed|successful (optional)"})]},
+    {"id": "multi-agent-rag", "name": "Multi-Agent RAG",
+     "icon": "🕸️",
+     "description": "Research one question across memory, local "
+                    "files, Planner, design memory, supplied web "
+                    "pages and configured cloud connectors. "
+                    "Simple questions stay on a cheap single "
+                    "retriever; complex ones split across "
+                    "specialist agents and answer only from "
+                    "cited evidence. Web/cloud runs ask for "
+                    "approval; agents cannot delete runs.",
+     "module": "Multi-Agent RAG", "view": "multiagentrag",
+     "default_permission": "ask",
+     "actions": [
+         _action("overview", "Sources, availability and status"),
+         _action("plan", "Cost gate decision + research plan",
+                 args={"query": "string",
+                       "mode": "auto|single|multi (optional)"}),
+         _action("search", "Evidence search across sources",
+                 mutating=True,
+                 args={"query": "string",
+                       "sources": "list (optional)",
+                       "urls": "list (optional)"}),
+         _action("ask", "Grounded answer with citations",
+                 mutating=True,
+                 args={"query": "string",
+                       "mode": "auto|single|multi (optional)",
+                       "sources": "list (optional)",
+                       "urls": "list (optional)"}),
+         _action("history", "Past research runs")]},
     {"id": "localbotz-agent", "name": "LocalBotz Agent",
      "icon": "🦾",
      "description": "The built-in LocalBotz agent itself — status, "
@@ -1017,6 +1084,103 @@ class BuiltinToolsStore:
             raise
         except Exception as exc:
             raise BuiltinToolsError(f"Planner: {exc}")
+
+    def _do_design_intelligence(self, agent, tool, action, args):
+        design = self._module("design_intelligence_store")
+        if design is None:
+            self._unavailable(tool)
+        try:
+            if action == "overview":
+                return design.overview()
+            if action == "search":
+                return design.search(
+                    _clean(args.get("query"), 500),
+                    module=_clean(args.get("module"), 60),
+                    visual_style=_clean(args.get("style"), 60))
+            if action == "analyze":
+                if args.get("url"):
+                    return design.analyze_url(
+                        _clean(args.get("url"), 1000),
+                        approved=True,
+                        save_candidate=bool(
+                            args.get("save_candidate")),
+                        module=_clean(args.get("module"), 60)
+                        or "general")
+                from design_intelligence import analyze_html
+                analysis = analyze_html(
+                    str(args.get("html") or "")[:500000])
+                out = {"ok": True, "analysis": analysis}
+                if args.get("save_candidate"):
+                    out["candidate"] = \
+                        design.save_analysis_candidate(
+                            analysis,
+                            module=_clean(args.get("module"), 60)
+                            or "general")
+                return out
+            if action == "strategy":
+                return {"strategy": design.strategy(
+                    _clean(args.get("request"), 2000),
+                    module=_clean(args.get("module"), 60)
+                    or "general",
+                    style=_clean(args.get("style"), 60)
+                    or "modern-saas")}
+            if action == "evaluate":
+                return {"evaluation": design.evaluate(
+                    html=str(args.get("html") or "")[:500000],
+                    target=_clean(args.get("target"), 200) or "page",
+                    pattern_ids=args.get("pattern_ids")
+                    if isinstance(args.get("pattern_ids"), list)
+                    else None,
+                    outcome=_clean(args.get("outcome"), 30))}
+            return {"pattern": design.add_pattern({
+                "title": _clean(args.get("title"), 200),
+                "guidance": _clean(args.get("guidance"), 4000),
+                "module": _clean(args.get("module"), 60)
+                or "general",
+                "category": _clean(args.get("category"), 30)
+                or "learning",
+                "status": _clean(args.get("status"), 30)
+                or "candidate",
+                "quality": args.get("quality", 0.6),
+                "source": f"agent:{agent}"})}
+        except BuiltinToolsError:
+            raise
+        except Exception as exc:
+            raise BuiltinToolsError(f"Design Intelligence: {exc}")
+
+    def _do_multi_agent_rag(self, agent, tool, action, args):
+        rag = self._module("multi_agent_rag_store")
+        if rag is None:
+            self._unavailable(tool)
+        try:
+            sources = args.get("sources") \
+                if isinstance(args.get("sources"), list) else None
+            urls = args.get("urls") \
+                if isinstance(args.get("urls"), list) else None
+            if action == "overview":
+                return rag.overview()
+            if action == "plan":
+                return {"plan": rag.plan(
+                    _clean(args.get("query"), 2000),
+                    mode=_clean(args.get("mode"), 20) or "auto",
+                    sources=sources, urls=urls)}
+            if action == "search":
+                return rag.search(
+                    _clean(args.get("query"), 2000),
+                    sources=sources, urls=urls, approved=True)
+            if action == "ask":
+                return {"run": rag.ask(
+                    _clean(args.get("query"), 2000),
+                    mode=_clean(args.get("mode"), 20) or "auto",
+                    sources=sources, urls=urls, approved=True)}
+            if action == "history":
+                return {"runs": rag.history()}
+            raise BuiltinToolsError(
+                f"Unknown Multi-Agent RAG action: {action}")
+        except BuiltinToolsError:
+            raise
+        except Exception as exc:
+            raise BuiltinToolsError(f"Multi-Agent RAG: {exc}")
 
     def _do_localbotz_agent(self, agent, tool, action, args):
         if action == "status":

@@ -644,7 +644,8 @@ class CodingStore:
     # --------------------------------------------------------- pipeline
     def run_task(self, project, task, model: str = "hub-fast",
                  models: dict | None = None,
-                 guidelines: bool | None = None) -> dict:
+                 guidelines: bool | None = None,
+                 design_brief: str = "") -> dict:
         """Run the five-stage pipeline; return a pending TURN.
 
         Nothing is written to the project. The turn's proposed file
@@ -656,7 +657,10 @@ class CodingStore:
         task = str(task or "").strip()
         if not task:
             raise CodingError("Describe the coding task first.")
-        task = task[:20000]
+        brief = str(design_brief or "").strip()[:20000]
+        if brief:
+            task = brief + "\n\n## Coding task\n" + task
+        task = task[:40000]
         stage_models = {stage: str((models or {}).get(stage)
                                    or model or "hub-fast")
                         for stage in PIPELINE_STAGES}
@@ -1516,7 +1520,8 @@ class CodingStore:
 
     def generate_app(self, name, description: str = "",
                      template: str = "static", model: str | None = None,
-                     use_model: bool = True) -> dict:
+                     use_model: bool = True,
+                     design_brief: str = "") -> dict:
         """Create an app project under ``data_dir/appbuilder/<slug>``.
 
         If a model is available (and ``use_model``), the model is
@@ -1529,6 +1534,9 @@ class CodingStore:
         if not name:
             raise CodingError("Give the app a name first.")
         description = str(description or "").strip()[:2000]
+        brief = str(design_brief or "").strip()[:8000]
+        if brief:
+            description = (description + "\n\n" + brief)[:10000]
         template = str(template or "static").strip().lower()
         if template not in APP_TEMPLATES:
             raise CodingError("Template must be 'static' or 'react'.")

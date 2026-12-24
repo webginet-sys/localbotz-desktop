@@ -1,6 +1,6 @@
 /**
  * Client for LocalBotz Built-in Tools.
- * Seventeen built-in tools with per-agent enable/disable and
+ * Nineteen built-in tools with per-agent enable/disable and
  * ask/allow/deny permission, usage counts, test probes and an
  * approval queue for mutating/external actions.
  * Original Webginet Team implementation.
